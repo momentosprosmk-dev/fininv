@@ -205,36 +205,61 @@
       var monthMap = creditMonthInfo[a.name] || {};
       var paidMonthsKeys = Object.keys(monthMap).filter(function (mk) { return monthMap[mk] && monthMap[mk].paid > 0; }).sort();
       var latestPaidMonth = paidMonthsKeys.length > 0 ? paidMonthsKeys[paidMonthsKeys.length - 1] : '';
-      var paidInstallmentsCount = 0;
-      Object.keys(monthMap).forEach(function (mk) {
-        var mInfo = monthMap[mk];
-        var mReq = (mInfo && mInfo.required > 0) ? mInfo.required : cuota;
-        var mPaid = mInfo ? mInfo.paid : 0;
-        if (mPaid > 0 && (mReq <= 0 || mPaid >= mReq || (bal <= 0 && mk === latestPaidMonth))) {
-          paidInstallmentsCount += 1;
-        }
-      });
-      creditPaidCounts[a.name] = (Number(a.initialPaidInstallments) || 0) + paidInstallmentsCount;
       var startM = a.startMonth || creditFirstMovMonth[a.name] || targetMonth;
       var notStartedYet = Boolean(a.startMonth && targetMonth < a.startMonth);
       var monthsSpan = notStartedYet ? [] : listMonthsRange(startM, targetMonth, totalMonths);
+      var preStartCarry = 0;
+      Object.keys(monthMap).forEach(function (mk) {
+        if (mk < startM && monthMap[mk] && monthMap[mk].paid > 0) {
+          preStartCarry += monthMap[mk].paid;
+        }
+      });
+
+      var carry = preStartCarry;
       var totalUnpaid = 0;
       var pastUnpaid = 0;
+      var coveredInSpanCount = 0;
+      var coveredByPrepayment = false;
 
       monthsSpan.forEach(function (mk) {
         var info = monthMap[mk];
         var reqForM = (info && info.required > 0) ? info.required : cuota;
         var paidForM = info ? info.paid : 0;
-        var diff = Math.max(0, reqForM - paidForM);
+        var available = paidForM + carry;
+        var diff = Math.max(0, reqForM - available);
+
+        if (mk === targetMonth && carry > 0 && paidForM < reqForM && available >= reqForM) {
+          coveredByPrepayment = true;
+        }
+
+        if (reqForM > 0) {
+          if (available >= reqForM) {
+            coveredInSpanCount += 1;
+            carry = available - reqForM;
+          } else {
+            carry = 0;
+          }
+        } else {
+          if (paidForM > 0) coveredInSpanCount += 1;
+          carry = available;
+        }
+
         totalUnpaid += diff;
         if (mk < targetMonth && diff > 0) pastUnpaid += diff;
       });
+
+      var extraPrepaidInstallments = cuota > 0 ? Math.floor(carry / cuota) : 0;
+      var paidInstallmentsCount = coveredInSpanCount + extraPrepaidInstallments;
+      if (notStartedYet && cuota > 0 && preStartCarry > 0) {
+        paidInstallmentsCount = Math.floor(preStartCarry / cuota);
+      }
+      creditPaidCounts[a.name] = (Number(a.initialPaidInstallments) || 0) + paidInstallmentsCount;
 
       var pendingInstallment = (!notStartedYet && bal > 0) ? Math.min(bal, totalUnpaid) : 0;
       var targetInfo = monthMap[targetMonth];
       var targetReq = (targetInfo && targetInfo.required > 0) ? targetInfo.required : cuota;
       var targetPaid = targetInfo ? targetInfo.paid : 0;
-      var isPaidThisMonth = notStartedYet || bal <= 0 || (pendingInstallment <= 0 && (targetPaid > 0 || targetReq <= 0));
+      var isPaidThisMonth = notStartedYet || bal <= 0 || (pendingInstallment <= 0 && (targetPaid > 0 || coveredByPrepayment || targetReq <= 0));
       var dueDay = Number(a.dueDay) || 0;
       var isTodayPastDueInCurrentPeriod = false;
       if (dueDay > 0) {
@@ -259,6 +284,7 @@
         cuota: targetReq,
         pendingInstallment: pendingInstallment,
         isPaidThisMonth: isPaidThisMonth,
+        coveredByPrepayment: coveredByPrepayment,
         dueDay: dueDay,
         isOverdue: isOverdue,
         notStartedYet: notStartedYet,
@@ -310,28 +336,98 @@
     };
   }
 
+  function addMonths(monthKey, offset) {
+    var parts = String(monthKey || '').split('-');
+    var y = Number(parts[0]) || 2026;
+    var m = (Number(parts[1]) || 1) - 1 + (Number(offset) || 0);
+    var d = new Date(y, m, 1);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+  }
+
   function getObligationsStatus(obligations, movements, month, accounts) {
-    var monthMovs = (movements || []).filter(function (m) { return getMovMonth(m) === month; });
+    var allMovs = movements || [];
+    var monthMovs = allMovs.filter(function (m) { return getMovMonth(m) === month; });
     var debtNames = new Set(
       (accounts || []).filter(function (a) { return a.kind === 'deuda'; }).map(function (a) { return a.name; })
     );
     if (debtNames.size === 0) debtNames.add('Tarjeta de Crédito');
 
     return (obligations || []).map(function (ob) {
-      var paidAmount = 0;
       if (ob.matchType === 'PagoTC') {
-        paidAmount = monthMovs
+        var tcPaid = monthMovs
           .filter(function (m) { return m.type === 'Traspaso' && debtNames.has(m.toAccount); })
           .reduce(function (acc, m) { return acc + (Number(m.amount) || 0); }, 0);
-      } else {
-        paidAmount = monthMovs
-          .filter(function (m) { return m.type === 'Egreso' && m.category === ob.category; })
-          .reduce(function (acc, m) { return acc + (Number(m.amount) || 0); }, 0);
+        return {
+          obligation: ob,
+          paidAmount: tcPaid,
+          directPaidAmount: tcPaid,
+          isPaid: tcPaid > 0,
+          isPrepaid: false,
+          coveredUntil: tcPaid > 0 ? month : null,
+          coveredFromMonth: tcPaid > 0 ? month : null,
+        };
       }
+
+      var obCatLower = String(ob.category || '').trim().toLowerCase();
+      var obNameLower = String(ob.name || '').trim().toLowerCase();
+      var matchesOb = function (m) {
+        if (m.type !== 'Egreso') return false;
+        var mCat = String(m.category || '').trim().toLowerCase();
+        var mDesc = String(m.description || '').trim().toLowerCase();
+        return (obCatLower && mCat === obCatLower) || (obNameLower && mDesc === obNameLower);
+      };
+
+      var directPaid = monthMovs
+        .filter(matchesOb)
+        .reduce(function (acc, m) { return acc + (Number(m.amount) || 0); }, 0);
+
+      // Cola acumulativa FIFO de meses cubiertos (pagos por adelantado se suman a continuación)
+      var allMatching = allMovs.filter(matchesOb).slice().sort(function (a, b) {
+        var ma = getMovMonth(a);
+        var mb = getMovMonth(b);
+        if (ma !== mb) return ma.localeCompare(mb);
+        var da = String(a.date || '');
+        var db = String(b.date || '');
+        if (da !== db) return da.localeCompare(db);
+        return String(a.id || '').localeCompare(String(b.id || ''));
+      });
+
+      var coveredMap = {};
+      var cursor = null;
+      allMatching.forEach(function (m) {
+        var mMonth = getMovMonth(m);
+        if (!mMonth) return;
+        var k = Math.max(1, Math.round(Number(m.coveredMonths) || 1));
+        var startM = (!cursor || mMonth > cursor) ? mMonth : cursor;
+        var perMonthAmt = (Number(m.amount) || 0) / k;
+        for (var i = 0; i < k; i++) {
+          var targetM = addMonths(startM, i);
+          if (!coveredMap[targetM]) {
+            coveredMap[targetM] = {
+              allocatedAmount: 0,
+              sourceMonth: mMonth,
+              coveredMonths: k,
+            };
+          }
+          coveredMap[targetM].allocatedAmount += perMonthAmt;
+          coveredMap[targetM].sourceMonth = mMonth;
+          coveredMap[targetM].coveredMonths = k;
+        }
+        cursor = addMonths(startM, k);
+      });
+
+      var covInfo = coveredMap[month] || null;
+      var lastCovered = cursor ? addMonths(cursor, -1) : null;
+      var coveredUntil = lastCovered && lastCovered >= month ? lastCovered : null;
+
       return {
         obligation: ob,
-        paidAmount: paidAmount,
-        isPaid: paidAmount > 0,
+        paidAmount: directPaid > 0 ? directPaid : (covInfo ? Math.round(covInfo.allocatedAmount) : 0),
+        directPaidAmount: directPaid,
+        isPaid: directPaid > 0 || Boolean(covInfo),
+        isPrepaid: directPaid === 0 && Boolean(covInfo),
+        coveredUntil: coveredUntil,
+        coveredFromMonth: covInfo ? covInfo.sourceMonth : null,
       };
     });
   }

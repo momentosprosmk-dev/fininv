@@ -25,6 +25,7 @@
       editingAccIdx: null,
       showAddAccount: false,
       showAddCat: false,
+      newCatLimit: '',
       pendingDelete: null, // { kind: 'account' | 'category', key, label }
     };
 
@@ -183,15 +184,22 @@
         var filteredCats = state.draftCategories.filter(function (c) { return c.type === state.catFilter; });
         var catItems = filteredCats.map(function (c) {
           var isProtectedDefaultInv = c.type === 'Egreso' && (c.name === 'Inversión de Activos' || c.id === 'cat-e7' || c.id === 'egr-7');
+          var showLimitInput = c.type === 'Egreso' && !c.isArq && !isProtectedDefaultInv;
+          var curLimit = Number(c.monthlyLimit) > 0 ? String(Math.round(Number(c.monthlyLimit))) : '';
           return (
-            '<div class="config-item">' +
-              '<div style="font-size:0.85rem;color:var(--text-strong)">' + esc(c.name) +
+            '<div class="config-item" style="gap:0.5rem;flex-wrap:wrap">' +
+              '<div style="font-size:0.85rem;color:var(--text-strong);flex:1;min-width:8rem">' + esc(c.name) +
                 (c.isArq ? ' <span class="badge badge-violet">Inversión</span>' : '') +
                 (isProtectedDefaultInv ? ' <span class="badge badge-sky">Por defecto</span>' : '') +
               '</div>' +
-              (isProtectedDefaultInv
-                ? '<span class="text-dim" title="Concepto por defecto (no eliminable)" style="padding:0.25rem 0.45rem;font-size:0.8rem"><i class="fa-solid fa-lock"></i></span>'
-                : '<button type="button" class="icon-delete-btn ask-del-cat" data-cat-id="' + esc(c.id) + '" data-cat-name="' + esc(c.name) + '" title="Eliminar concepto"><i class="fa-regular fa-trash-can"></i></button>') +
+              '<div style="display:flex;align-items:center;gap:0.4rem">' +
+                (showLimitInput
+                  ? '<input type="text" inputmode="numeric" class="input cat-limit-input" data-cat-limit-id="' + esc(c.id) + '" placeholder="Tope mes" title="Tope mensual sugerido (opcional)" value="' + esc(curLimit) + '" style="width:6.6rem;padding:0.25rem 0.45rem;font-size:0.74rem;text-align:right" />'
+                  : '') +
+                (isProtectedDefaultInv
+                  ? '<span class="text-dim" title="Concepto por defecto (no eliminable)" style="padding:0.25rem 0.45rem;font-size:0.8rem"><i class="fa-solid fa-lock"></i></span>'
+                  : '<button type="button" class="icon-delete-btn ask-del-cat" data-cat-id="' + esc(c.id) + '" data-cat-name="' + esc(c.name) + '" title="Eliminar concepto"><i class="fa-regular fa-trash-can"></i></button>') +
+              '</div>' +
             '</div>'
           );
         }).join('');
@@ -216,8 +224,11 @@
             '</div>' +
             (state.showAddCat
               ? '<div style="margin-top:0.65rem">' +
-                  '<div style="display:flex;gap:0.5rem">' +
-                    '<input type="text" id="new-cat-name" class="input" placeholder="Nombre del concepto..." value="' + esc(state.newCatName) + '" />' +
+                  '<div style="display:flex;gap:0.5rem;flex-wrap:wrap">' +
+                    '<input type="text" id="new-cat-name" class="input" placeholder="Nombre del concepto..." value="' + esc(state.newCatName) + '" style="flex:1;min-width:9rem" />' +
+                    (state.catFilter === 'Egreso'
+                      ? '<input type="text" inputmode="numeric" id="new-cat-limit" class="input" placeholder="Tope mes (opc.)" value="' + esc(state.newCatLimit) + '" style="width:7.5rem" />'
+                      : '') +
                     '<button type="button" id="btn-add-cat" class="btn btn-primary"><i class="fa-solid fa-plus"></i> Agregar</button>' +
                   '</div>' +
                 '</div>'
@@ -439,6 +450,25 @@
           render();
         });
       });
+      root.querySelectorAll('.cat-limit-input').forEach(function (inp) {
+        inp.addEventListener('input', function (e) {
+          var cid = inp.getAttribute('data-cat-limit-id');
+          var val = Number(String(e.target.value || '').replace(/[^0-9]/g, '')) || 0;
+          state.draftCategories = state.draftCategories.map(function (c) {
+            if (c.id !== cid) return c;
+            var next = Object.assign({}, c);
+            if (val > 0) next.monthlyLimit = val;
+            else delete next.monthlyLimit;
+            return next;
+          });
+        });
+      });
+
+      var newCatLimitEl = document.getElementById('new-cat-limit');
+      if (newCatLimitEl) {
+        newCatLimitEl.addEventListener('input', function (e) { state.newCatLimit = e.target.value; });
+      }
+
       root.querySelectorAll('.ask-del-cat').forEach(function (btn) {
         btn.addEventListener('click', function () {
           state.pendingDelete = {
@@ -460,13 +490,19 @@
             return c.type === state.catFilter && c.name.toLowerCase() === trimmed.toLowerCase();
           });
           if (exists) return;
-          state.draftCategories.push({
+          var newLimitVal = state.catFilter === 'Egreso'
+            ? (Number(String(state.newCatLimit || '').replace(/[^0-9]/g, '')) || 0)
+            : 0;
+          var createdCat = {
             id: 'cat-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
             name: trimmed,
             type: state.catFilter,
             isArq: false,
-          });
+          };
+          if (newLimitVal > 0) createdCat.monthlyLimit = newLimitVal;
+          state.draftCategories.push(createdCat);
           state.newCatName = '';
+          state.newCatLimit = '';
           state.showAddCat = false;
           render();
         });

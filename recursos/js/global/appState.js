@@ -31,7 +31,7 @@
     pendingDeleteInvMovId: null,
     pendingDeleteLoanId: null,
     pendingDeleteLoanPayId: null,
-    loanFilter: 'Todos',
+    loanFilter: 'Activos',
     theme: localStorage.getItem(THEME_STORAGE) || 'dark',
     hideValues: localStorage.getItem(HIDE_VALUES_STORAGE) === 'true',
     closeNotes: '',
@@ -611,19 +611,47 @@
         },
       });
     },
-    addObligation: function (name, amountRaw) {
+    addObligation: function (name, amountRaw, defaultFromAccount) {
       var trimmed = String(name || '').trim();
       if (!trimmed) return;
       var est = Number(String(amountRaw || '').replace(/[^0-9]/g, '')) || 0;
-      var newOb = {
-        id: 'ob-' + Date.now(),
-        name: trimmed,
-        category: trimmed,
-        estimatedAmount: est,
-        matchType: 'Egreso',
-      };
+      var defOrigin = String(defaultFromAccount || '').trim();
       updateData(function (prev) {
-        return Object.assign({}, prev, { obligations: prev.obligations.concat([newOb]) });
+        var cats = prev.categories || [];
+        var existingCat = cats.find(function (c) {
+          return c.type === 'Egreso' && String(c.name || '').trim().toLowerCase() === trimmed.toLowerCase();
+        });
+        var catName = existingCat ? existingCat.name : trimmed;
+        var nextCats = existingCat
+          ? cats
+          : cats.concat([{
+              id: 'cat-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+              name: catName,
+              type: 'Egreso',
+            }]);
+        var newOb = {
+          id: 'ob-' + Date.now(),
+          name: trimmed,
+          category: catName,
+          estimatedAmount: est,
+          matchType: 'Egreso',
+        };
+        if (defOrigin) newOb.defaultFromAccount = defOrigin;
+        return Object.assign({}, prev, {
+          categories: nextCats,
+          obligations: prev.obligations.concat([newOb]),
+        });
+      });
+    },
+    updateObligationOrigin: function (id, fromAccount) {
+      var nextOrigin = String(fromAccount || '').trim();
+      updateData(function (prev) {
+        return Object.assign({}, prev, {
+          obligations: (prev.obligations || []).map(function (o) {
+            if (o.id !== id) return o;
+            return Object.assign({}, o, { defaultFromAccount: nextOrigin });
+          }),
+        });
       });
     },
     askDeleteObligation: function (id) {
@@ -1002,6 +1030,17 @@
       appState.loanFilter = f;
       renderApp();
     },
+    openAwarenessModal: function () {
+      var derived = computeDerived();
+      if (typeof window.openAwarenessModal === 'function') {
+        window.openAwarenessModal({
+          summary: derived.summary,
+          categories: appState.data.categories || [],
+          month: appState.selectedMonth,
+          hideValues: appState.hideValues,
+        });
+      }
+    },
     openNewLoan: function () {
       var derived = computeDerived();
       var liquidAccounts = (appState.data.accounts || []).filter(function (a) { return a.kind === 'liquidez'; }).map(function (a) { return a.name; });
@@ -1360,6 +1399,14 @@
       openGoogleConnect();
     });
 
+    var awMenuBtn = document.getElementById('btn-open-awareness-menu');
+    if (awMenuBtn) {
+      awMenuBtn.addEventListener('click', function () {
+        closeDropdown();
+        window.AppActions.openAwarenessModal();
+      });
+    }
+
     var resetBtn = document.getElementById('btn-open-reset');
     if (resetBtn) {
       resetBtn.addEventListener('click', function () {
@@ -1462,6 +1509,20 @@
     }
 
     renderApp();
+
+    try {
+      var tycAccepted = localStorage.getItem('tyc') && typeof window.tyc_fecha !== 'undefined' && localStorage.getItem('tyc') === window.tyc_fecha;
+      var awEnabled = typeof window.isAwarenessModalEnabled === 'function' ? window.isAwarenessModalEnabled() : false;
+      var awShown = sessionStorage.getItem('fininv_awareness_shown') === '1';
+      if (tycAccepted && awEnabled && !awShown) {
+        var initDerived = computeDerived();
+        var hasExp = (initDerived.summary.expensesByCategory || []).length > 0 || (initDerived.summary.investmentsByFund || []).length > 0;
+        if (hasExp) {
+          sessionStorage.setItem('fininv_awareness_shown', '1');
+          window.AppActions.openAwarenessModal();
+        }
+      }
+    } catch (e) { /* ignore */ }
 
     var scrollBodyEl = document.querySelector('.app-scroll-body');
     if (scrollBodyEl) {

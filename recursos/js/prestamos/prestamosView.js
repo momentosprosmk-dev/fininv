@@ -73,7 +73,7 @@
     var activeCount = stats.filter(function (s) { return !s.isPaid; }).length;
     var paidCount = stats.filter(function (s) { return s.isPaid; }).length;
     var activeTab = state.prestActiveTab || 'lista';
-    var filter = state.loanFilter || 'Todos';
+    var filter = state.loanFilter || 'Activos';
 
     var filtered = stats.filter(function (s) {
       if (filter === 'Activos') return !s.isPaid;
@@ -83,7 +83,7 @@
     });
 
     var freqLabels = { unico: 'Pago único', semanal: 'Semanal', quincenal: 'Quincenal', mensual: 'Mensual' };
-    var filterPills = ['Todos', 'Activos', 'Vencidos', 'Pagados'].map(function (f) {
+    var filterPills = ['Activos', 'Todos', 'Vencidos', 'Pagados'].map(function (f) {
       return '<button type="button" class="filter-pill ' + (filter === f ? 'active' : '') + '" data-loan-filter="' + f + '" style="padding:0.38rem 0.68rem;font-size:0.82rem">' + f + '</button>';
     }).join('');
 

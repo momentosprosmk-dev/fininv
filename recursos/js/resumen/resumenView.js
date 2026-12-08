@@ -77,6 +77,7 @@
         var totalPaidFull = st.totalPaidFull != null ? st.totalPaidFull : (capPaid + intPaid);
         var isMora = Boolean(st.isOverdue);
         var isPaidMonth = Boolean(st.isPaidThisMonth);
+        var isCoveredPrepaid = Boolean(st.coveredByPrepayment);
         var notStartedYet = Boolean(st.notStartedYet);
         var dueDay = Number(acc.dueDay) || 0;
         var statusBadge = isMora
@@ -84,7 +85,7 @@
           : (notStartedYet
               ? '<span class="badge badge-emerald">Al día (inicia ' + esc(fmt.formatMonthLabel(st.startMonth)) + ')</span>'
               : (isPaidMonth
-                  ? '<span class="badge badge-emerald">Cuota pagada</span>'
+                  ? '<span class="badge badge-emerald">' + (isCoveredPrepaid ? 'Cuota adelantada' : 'Cuota pagada') + '</span>'
                   : '<span class="badge badge-violet">' + (dueDay > 0 ? 'Vence día ' + dueDay : 'Pendiente') + '</span>'));
         var pendingColor = pendingMonth > 0 ? (isMora ? 'var(--rose)' : 'var(--amber)') : 'var(--emerald)';
         var crIc = getAccountIcon(acc);
@@ -154,11 +155,30 @@
       '</section>';
 
     // 4. Obligaciones
+    var obOriginAccounts = (state.data.accounts || []).filter(function (a) {
+      return a.kind === 'liquidez' || a.kind === 'deuda';
+    });
+    var obOriginLiquid = (state.data.accounts || []).filter(function (a) {
+      return a.kind === 'liquidez';
+    });
+    var buildObOriginOpts = function (selectedName, isPagoTc) {
+      var list = isPagoTc ? obOriginLiquid : obOriginAccounts;
+      var cur = selectedName || 'Tarjeta de Débito';
+      return list.map(function (a) {
+        return '<option value="' + esc(a.name) + '" ' + (cur === a.name ? 'selected' : '') + '>' + esc(a.name) + '</option>';
+      }).join('');
+    };
+
     var obListHtml = state.obligationStatuses.map(function (st, idx) {
       var ob = st.obligation;
-      var subText = st.isPaid
-        ? 'Pagado: ' + mCOP(st.paidAmount)
-        : (ob.estimatedAmount > 0 ? 'Estimado: ' + mCOP(ob.estimatedAmount) : 'Pendiente este mes');
+      var untilSuffix = st.coveredUntil && st.coveredUntil > state.selectedMonth
+        ? ' · Cubierto hasta ' + fmt.formatMonthLabel(st.coveredUntil)
+        : '';
+      var subText = st.isPrepaid
+        ? 'Adelantado (desde ' + fmt.formatMonthLabel(st.coveredFromMonth) + ')' + untilSuffix
+        : (st.isPaid
+            ? 'Pagado: ' + mCOP(st.paidAmount) + untilSuffix
+            : (ob.estimatedAmount > 0 ? 'Estimado: ' + mCOP(ob.estimatedAmount) : 'Pendiente este mes'));
       var isConfirmingDel = state.pendingDeleteObligationId === ob.id;
       var deleteCtrl = isConfirmingDel
         ? '<div class="inline-confirm">' +
@@ -175,6 +195,12 @@
             '<div>' +
               '<p class="obligation-name">' + esc(ob.name) + '</p>' +
               '<p class="obligation-sub">' + esc(subText) + '</p>' +
+              '<div style="margin-top:0.25rem;display:flex;align-items:center;gap:0.35rem">' +
+                '<span style="font-size:0.7rem;color:var(--text-muted)">Origen:</span>' +
+                '<select class="select ob-origin-select" data-ob-origin-id="' + esc(ob.id) + '" style="width:auto;padding:0.15rem 0.45rem;font-size:0.72rem;border-radius:0.45rem" title="Origen predeterminado al pagar">' +
+                  buildObOriginOpts(ob.defaultFromAccount, ob.matchType === 'PagoTC') +
+                '</select>' +
+              '</div>' +
             '</div>' +
           '</div>' +
           '<div class="obligation-actions">' +
@@ -187,17 +213,42 @@
     }).join('');
 
     // 5. Egresos por concepto (consumo arriba + aportes a inversión por fondo abajo)
-    function renderConceptBarList(items, labelKey, fillClass) {
+    var limitByCat = {};
+    (state.data.categories || []).forEach(function (c) {
+      if (c && c.type === 'Egreso' && Number(c.monthlyLimit) > 0) {
+        limitByCat[String(c.name || '').trim().toLowerCase()] = Number(c.monthlyLimit);
+      }
+    });
+    function renderConceptBarList(items, labelKey, fillClass, useLimits) {
       var maxAmt = items.length > 0 && items[0].amount > 0 ? items[0].amount : 1;
       return '<div class="cat-bar-list">' + items.map(function (item) {
-        var pct = Math.max(4, Math.round((item.amount / maxAmt) * 100));
+        var catLimit = useLimits ? (limitByCat[String(item[labelKey] || '').trim().toLowerCase()] || 0) : 0;
+        var hasLimit = catLimit > 0;
+        var pctOfLimit = hasLimit ? Math.round((item.amount / catLimit) * 100) : 0;
+        var pct = hasLimit
+          ? Math.min(100, Math.max(4, pctOfLimit))
+          : Math.max(4, Math.round((item.amount / maxAmt) * 100));
+        var barColor = '';
+        var limitTag = '';
+        if (hasLimit) {
+          if (pctOfLimit >= 100) {
+            barColor = 'background:var(--rose);';
+            limitTag = ' <span class="badge badge-rose" style="font-size:0.65rem;padding:0.08rem 0.4rem">' + pctOfLimit + '% (+' + esc(mCOP(item.amount - catLimit)) + ')</span>';
+          } else if (pctOfLimit >= 80) {
+            barColor = 'background:var(--amber);';
+            limitTag = ' <span class="badge" style="font-size:0.65rem;padding:0.08rem 0.4rem;background:var(--amber-bg);color:var(--amber)">' + pctOfLimit + '% de ' + esc(mCOP(catLimit)) + '</span>';
+          } else {
+            barColor = 'background:var(--emerald);';
+            limitTag = ' <span style="font-size:0.7rem;color:var(--text-muted)">(' + pctOfLimit + '% de ' + esc(mCOP(catLimit)) + ')</span>';
+          }
+        }
         return (
           '<div>' +
             '<div class="cat-bar-head">' +
-              '<span style="color:var(--text-main)">' + esc(item[labelKey]) + '</span>' +
+              '<span style="color:var(--text-main)">' + esc(item[labelKey]) + limitTag + '</span>' +
               '<span class="tabular" style="font-weight:600;color:var(--text-strong)">' + esc(mCOP(item.amount)) + '</span>' +
             '</div>' +
-            '<div class="cat-bar-track"><div class="cat-bar-fill ' + fillClass + '" style="width:' + pct + '%"></div></div>' +
+            '<div class="cat-bar-track"><div class="cat-bar-fill ' + fillClass + '" style="width:' + pct + '%;' + barColor + '"></div></div>' +
           '</div>'
         );
       }).join('') + '</div>';
@@ -208,7 +259,7 @@
     var hasInvestments = invFunds.length > 0;
 
     var consumptionHtml = hasConsumption
-      ? renderConceptBarList(summary.expensesByCategory, 'category', '')
+      ? renderConceptBarList(summary.expensesByCategory, 'category', '', true)
       : (hasInvestments
           ? '<p class="text-dim" style="padding:0.5rem 0;font-size:0.8125rem">Sin egresos de consumo en este mes.</p>'
           : '<p class="text-dim" style="text-align:center;padding:2rem 0;font-size:0.875rem">Sin egresos registrados en este mes.</p>');
@@ -247,19 +298,34 @@
         '<div class="card">' +
           '<h3 class="section-title">Cuentas Pagadas / Obligaciones del Mes</h3>' +
           '<div class="obligation-list">' + obListHtml + '</div>' +
-          '<form id="form-new-obligation" class="obligation-form">' +
+          '<form id="form-new-obligation" class="obligation-form" style="flex-wrap:wrap">' +
             '<input type="text" id="new-ob-name" class="input" placeholder="Nueva cuenta fija (ej. Internet)" />' +
             '<input type="text" id="new-ob-amount" class="input input-amount" inputmode="numeric" placeholder="Estimado ' + esc(fmt.getBaseCurrency()) + '" />' +
+            '<select id="new-ob-origin" class="select" style="width:auto;min-width:9.5rem" title="Origen predeterminado">' +
+              buildObOriginOpts('Tarjeta de Débito', false) +
+            '</select>' +
             '<button type="submit" class="btn btn-primary">Agregar</button>' +
           '</form>' +
         '</div>' +
         '<div class="card">' +
-          '<h3 class="section-title">Egresos por Concepto</h3>' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;margin-bottom:0.75rem">' +
+            '<h3 class="section-title" style="margin:0">Egresos por Concepto</h3>' +
+            '<button type="button" id="btn-open-awareness" class="link-btn" style="font-size:0.76rem;white-space:nowrap" title="Abrir tarjeta de conciencia de gastos"><i class="fa-solid fa-bullseye"></i> Vista rápida</button>' +
+          '</div>' +
           catHtml +
         '</div>' +
       '</section>';
 
     // Bind events
+    var awBtn = document.getElementById('btn-open-awareness');
+    if (awBtn) {
+      awBtn.addEventListener('click', function () {
+        if (window.AppActions && window.AppActions.openAwarenessModal) {
+          window.AppActions.openAwarenessModal();
+        }
+      });
+    }
+
     var payBtn = document.getElementById('btn-quick-pay-cc');
     if (payBtn) {
       payBtn.addEventListener('click', function () {
@@ -279,22 +345,29 @@
         var st = state.obligationStatuses[idx];
         if (!st) return;
         var ob = st.obligation;
+        var defOrigin = ob.defaultFromAccount || 'Tarjeta de Débito';
         if (ob.matchType === 'PagoTC') {
           window.AppActions.openMoveModal({
             type: 'Traspaso',
-            fromAccount: 'Tarjeta de Débito',
+            fromAccount: defOrigin,
             toAccount: 'Tarjeta de Crédito',
             amount: ccDebt > 0 ? Math.round(ccDebt) : undefined,
           });
         } else {
           window.AppActions.openMoveModal({
             type: 'Egreso',
-            fromAccount: 'Tarjeta de Débito',
+            fromAccount: defOrigin,
             category: ob.category,
             amount: st.isPaid ? undefined : (ob.estimatedAmount || undefined),
             description: ob.name,
           });
         }
+      });
+    });
+
+    container.querySelectorAll('.ob-origin-select').forEach(function (sel) {
+      sel.addEventListener('change', function () {
+        window.AppActions.updateObligationOrigin(sel.getAttribute('data-ob-origin-id'), sel.value);
       });
     });
 
@@ -304,7 +377,8 @@
         e.preventDefault();
         var nameEl = document.getElementById('new-ob-name');
         var amtEl = document.getElementById('new-ob-amount');
-        window.AppActions.addObligation(nameEl.value, amtEl.value);
+        var originEl = document.getElementById('new-ob-origin');
+        window.AppActions.addObligation(nameEl.value, amtEl.value, originEl ? originEl.value : '');
       });
     }
 

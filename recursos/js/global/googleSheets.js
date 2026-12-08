@@ -105,7 +105,11 @@
         return [a.id || 'cta-' + (idx + 1), a.name, a.kind, parts.join(' '), a.initialBalance, a.creditLimit != null ? a.creditLimit : ''];
       }),
       tiposEgresos: cats.filter(function (c) { return c.type === 'Egreso'; }).map(function (c) {
-        return [c.id, c.name, c.description || '', c.isArq ? 'SI' : 'NO'];
+        var cleanCatDesc = String(c.description || '').replace(/\s*\[tope:[^\]]+\]/g, '').trim();
+        if (Number(c.monthlyLimit) > 0) {
+          cleanCatDesc = (cleanCatDesc ? cleanCatDesc + ' ' : '') + '[tope:' + Math.round(Number(c.monthlyLimit)) + ']';
+        }
+        return [c.id, c.name, cleanCatDesc, c.isArq ? 'SI' : 'NO'];
       }),
       tiposIngresos: cats.filter(function (c) { return c.type === 'Ingreso'; }).map(function (c) {
         return [c.id, c.name, c.description || ''];
@@ -114,17 +118,28 @@
         return [c.id, c.name, c.description || ''];
       }),
       movimientos: (data.movements || []).map(function (m) {
-        var desc = String(m.description || '').replace(/\s*\[cuotaReq:[^\]]+\]/g, '').replace(/\s*\[capPagado:[^\]]+\]/g, '').trim();
+        var desc = String(m.description || '')
+          .replace(/\s*\[cuotaReq:[^\]]+\]/g, '')
+          .replace(/\s*\[capPagado:[^\]]+\]/g, '')
+          .replace(/\s*\[mesesCubiertos:[^\]]+\]/g, '')
+          .trim();
         if (Number(m.creditRequiredAmount) > 0) {
           desc = (desc ? desc + ' ' : '') + '[cuotaReq:' + Number(m.creditRequiredAmount) + ']';
         }
         if (m.capitalAmount != null && m.capitalAmount !== '' && Number.isFinite(Number(m.capitalAmount))) {
           desc = (desc ? desc + ' ' : '') + '[capPagado:' + Number(m.capitalAmount) + ']';
         }
+        if (Number(m.coveredMonths) > 1) {
+          desc = (desc ? desc + ' ' : '') + '[mesesCubiertos:' + Math.round(Number(m.coveredMonths)) + ']';
+        }
         return [m.id, m.date, m.month, m.type, m.fromAccount, m.toAccount, m.category, desc, m.amount, m.createdAt];
       }),
       obligaciones: (data.obligations || []).map(function (o) {
-        return [o.id, o.name, o.category, o.estimatedAmount, o.matchType];
+        var mt = o.matchType || 'Egreso';
+        if (o.defaultFromAccount) {
+          mt = mt + ' [origen:' + o.defaultFromAccount + ']';
+        }
+        return [o.id, o.name, o.category, o.estimatedAmount, mt];
       }),
       cierres: (data.monthlyCloses || []).map(function (c) {
         return [c.month, c.closedAt, c.totalIncome, c.totalConsumptionExpense, c.totalArqInvestment, c.debitBalance, c.nequiBalance, c.cashBalance, c.ccDebt, c.liquidityTotal, c.ccSurplusOrDeficit, c.notes];
@@ -184,13 +199,20 @@
 
   function parseCategorySheet(rows, type, prefix) {
     return (rows || []).filter(function (r) { return r[1] || r[0]; }).map(function (r, idx) {
-      return {
+      var rawCatDesc = String(r[2] || '');
+      var limitMatch = rawCatDesc.match(/\[tope:([\d.]+)\]/);
+      var cleanCatDesc = rawCatDesc.replace(/\s*\[tope:[^\]]+\]/g, '').trim();
+      var item = {
         id: String(r[0] || prefix + '-' + (idx + 1)),
         name: String(r[1] || r[0]),
-        description: String(r[2] || ''),
+        description: cleanCatDesc,
         type: type,
         isArq: type === 'Egreso' && String(r[3] || '').toUpperCase() === 'SI',
       };
+      if (limitMatch && Number(limitMatch[1]) > 0) {
+        item.monthlyLimit = Number(limitMatch[1]);
+      }
+      return item;
     });
   }
 
@@ -201,7 +223,12 @@
       var rawMovDesc = String(r[7] || '');
       var cuotaReqMatch = rawMovDesc.match(/\[cuotaReq:([\d.]+)\]/);
       var capPagadoMatch = rawMovDesc.match(/\[capPagado:([\d.]+)\]/);
-      var cleanMovDesc = rawMovDesc.replace(/\s*\[cuotaReq:[^\]]+\]/g, '').replace(/\s*\[capPagado:[^\]]+\]/g, '').trim();
+      var mesesMatch = rawMovDesc.match(/\[mesesCubiertos:(\d+)\]/);
+      var cleanMovDesc = rawMovDesc
+        .replace(/\s*\[cuotaReq:[^\]]+\]/g, '')
+        .replace(/\s*\[capPagado:[^\]]+\]/g, '')
+        .replace(/\s*\[mesesCubiertos:[^\]]+\]/g, '')
+        .trim();
       var movItem = {
         id: String(r[0]),
         date: dateStr,
@@ -216,6 +243,7 @@
       };
       if (cuotaReqMatch) movItem.creditRequiredAmount = Number(cuotaReqMatch[1]) || 0;
       if (capPagadoMatch) movItem.capitalAmount = Number(capPagadoMatch[1]) || 0;
+      if (mesesMatch) movItem.coveredMonths = Math.max(1, Number(mesesMatch[1]) || 1);
       return movItem;
     });
 
@@ -285,14 +313,20 @@
     var obligations = (obRaw || []).filter(function (r) { return r[1] || r[0]; }).map(function (r, idx) {
       var name = String(r[1] || r[0]).trim();
       var id = r[0] ? String(r[0]).trim() : 'ob-sheet-' + (idx + 1);
-      var rawMatch = String(r[4] || '').trim().toLowerCase();
-      return {
+      var rawMatchField = String(r[4] || '');
+      var originMatch = rawMatchField.match(/\[origen:([^\]]+)\]/);
+      var rawMatch = rawMatchField.replace(/\s*\[origen:[^\]]+\]/g, '').trim().toLowerCase();
+      var obItem = {
         id: id,
         name: name,
         category: String(r[2] || name).trim(),
         estimatedAmount: parseSheetNumber(r[3]),
         matchType: rawMatch === 'pagotc' ? 'PagoTC' : 'Egreso',
       };
+      if (originMatch && originMatch[1]) {
+        obItem.defaultFromAccount = originMatch[1].trim();
+      }
+      return obItem;
     });
 
     var monthlyCloses = (closeRaw || []).filter(function (r) { return r[0]; }).map(function (r) {

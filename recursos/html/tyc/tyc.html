@@ -26,7 +26,7 @@
     <ul>
       <li><strong>FinInv</strong> es una herramienta digital de registro personal estructurada en tres módulos principales:
         <ul>
-          <li><strong>Finanzas:</strong> control de cuentas de liquidez, tarjetas de crédito (incluidos avances), créditos a cuotas, ingresos, egresos, traspasos, duplicación rápida de movimientos, obligaciones fijas, día de corte contable personalizado, cierres mensuales con comparativa de tendencias y exportación de reportes en formato <code>.csv</code>.</li>
+          <li><strong>Finanzas:</strong> control de cuentas de liquidez, tarjetas de crédito (incluidos avances), créditos a cuotas (con arrastre automático de cuotas pagadas por adelantado), ingresos, egresos, traspasos, duplicación rápida de movimientos, obligaciones fijas con origen predeterminado y cola acumulativa de meses adelantados, topes mensuales informativos por concepto y tarjeta de <strong>Conciencia de Gastos</strong>, día de corte contable personalizado, cierres mensuales con comparativa de tendencias y exportación de reportes en formato <code>.csv</code>.</li>
           <li><strong>Inversiones:</strong> gestión de portafolios en múltiples divisas (COP, USD, EUR y cualquier moneda ISO 4217 o personalizada) mediante <strong>Cartera Gestionada</strong> y <strong>Cartera Libre</strong> (con subcuentas de inversión, subcuentas tipo <strong>Bolsillo</strong> sin rendimientos, traspasos internos, comisiones y aportes/retiros vinculados).</li>
           <li><strong>Préstamos:</strong> registro y seguimiento de préstamos otorgados a terceros (incluidos préstamos previos a la app), intereses, cuotas, vencimientos y cobros vinculados.</li>
         </ul>
@@ -59,7 +59,7 @@
 
     <h2>4. Uso de Almacenamiento Local, Caché y PWA</h2>
     <ul>
-      <li>La Plataforma utiliza <code>localStorage</code> y <strong>Service Worker</strong> (caché PWA) para guardar preferencias de tema, ocultamiento de valores, aceptación de estos Términos y Condiciones, fecha de último respaldo para recordatorios locales, credenciales de conexión configuradas por el usuario y los datos locales (incluidos los cambios pendientes de sincronización mientras no haya conexión a internet).</li>
+      <li>La Plataforma utiliza <code>localStorage</code> y <strong>Service Worker</strong> (caché PWA) para guardar preferencias de tema, ocultamiento de valores, apertura automática de la tarjeta de <strong>Conciencia de Gastos</strong>, aceptación de estos Términos y Condiciones, fecha de último respaldo para recordatorios locales, credenciales de conexión configuradas por el usuario y los datos locales (incluidos los cambios pendientes de sincronización mientras no haya conexión a internet).</li>
       <li>El usuario puede limpiar el almacenamiento del navegador o utilizar la herramienta de restablecimiento de <strong>Administrar Datos</strong> en cualquier momento bajo su propia responsabilidad, entendiendo que ello eliminará los datos locales no respaldados en una copia cifrada o en su Google Sheet.</li>
     </ul>
 

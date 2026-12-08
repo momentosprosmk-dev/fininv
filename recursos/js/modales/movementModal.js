@@ -33,6 +33,7 @@
       description: preset.description || '',
       showObs: Boolean(preset.description),
       amountStr: preset.amount ? String(preset.amount) : '',
+      coveredMonths: preset.coveredMonths ? Math.max(1, Math.round(Number(preset.coveredMonths)) || 1) : 1,
       amountManual: Boolean(preset.amount),
       isCreatingCat: false,
       newCatName: '',
@@ -232,9 +233,13 @@
           '</div>';
       }
 
-      var catOptionsHtml = '<option value="">Selecciona un concepto...</option>' + catsForType.map(function (c) {
-        return '<option value="' + esc(c.name) + '" ' + (state.category === c.name ? 'selected' : '') + '>' + esc(c.name) + '</option>';
-      }).join('');
+      var catOptionsHtml = '<option value="">Selecciona un concepto...</option>' +
+        (state.category && !selectedCatObj
+          ? '<option value="' + esc(state.category) + '" selected>' + esc(state.category) + '</option>'
+          : '') +
+        catsForType.map(function (c) {
+          return '<option value="' + esc(c.name) + '" ' + (state.category === c.name ? 'selected' : '') + '>' + esc(c.name) + '</option>';
+        }).join('');
 
       var catBlockHtml = state.isCreatingCat
         ? '<div style="display:flex;gap:0.4rem">' +
@@ -280,6 +285,24 @@
         ? '<div class="alert-banner alert-indigo">Los aportes a <strong>' + esc(selectedCatObj.name) + '</strong> se separan de tu consumo mensual y se contabilizan en el módulo de Inversiones.</div>'
         : '';
 
+      var coveredMonthsHtml = '';
+      if (state.type === 'Egreso' && !isInvExpense) {
+        var covN = Math.max(1, Math.round(Number(state.coveredMonths) || 1));
+        var perMonthVal = parsedAmount > 0 && covN > 1 ? Math.round(parsedAmount / covN) : 0;
+        coveredMonthsHtml =
+          '<div class="field-group">' +
+            '<div class="field-label-row">' +
+              '<label class="field-label" style="margin:0" for="mm-covered-months">Meses que cubre (adelantado)</label>' +
+              '<span id="mm-covered-hint" style="font-size:0.74rem;color:var(--text-muted)">' +
+                (covN > 1
+                  ? 'Cubre ' + covN + ' meses' + (perMonthVal > 0 ? ' (≈ ' + esc(fmt.formatCOP(perMonthVal)) + '/mes)' : '')
+                  : '1 = solo este mes') +
+              '</span>' +
+            '</div>' +
+            '<input type="number" min="1" max="36" step="1" id="mm-covered-months" class="input" value="' + covN + '" />' +
+          '</div>';
+      }
+
       root.innerHTML =
         '<div class="modal-backdrop" id="mm-backdrop">' +
           '<form id="mm-form" class="modal-box modal-flex">' +
@@ -305,6 +328,7 @@
                 catBlockHtml +
               '</div>' +
               (state.type === 'Traspaso' && targetCreditAcc ? creditBoxHtml : amountFieldHtml) +
+              coveredMonthsHtml +
               invFundHtml +
               '<div class="field-group" style="margin-bottom:0">' +
                 '<label class="obs-toggle-row">' +
@@ -416,6 +440,21 @@
           state.category = e.target.value;
           state.invFund = '';
           render();
+        });
+      }
+
+      var covInp = document.getElementById('mm-covered-months');
+      if (covInp) {
+        covInp.addEventListener('input', function (e) {
+          var raw = Math.round(Number(e.target.value) || 1);
+          state.coveredMonths = Math.max(1, Math.min(36, raw));
+          var covHint = document.getElementById('mm-covered-hint');
+          var amtNow = fmt.parseDecimalInput(state.amountStr);
+          if (covHint) {
+            covHint.textContent = state.coveredMonths > 1
+              ? 'Cubre ' + state.coveredMonths + ' meses' + (amtNow > 0 ? ' (≈ ' + fmt.formatCOP(Math.round(amtNow / state.coveredMonths)) + '/mes)' : '')
+              : '1 = solo este mes';
+          }
         });
       }
 
@@ -546,6 +585,7 @@
           }
         } else if (state.type === 'Egreso') {
           var catObj = categories.find(function (c) { return c.type === 'Egreso' && c.name === state.category; });
+          var covSave = !isInvExpense ? Math.max(1, Math.min(36, Math.round(Number(state.coveredMonths) || 1))) : 1;
           payload = {
             date: state.date,
             month: month,
@@ -556,6 +596,9 @@
             description: state.description.trim() || state.category,
             amount: amt,
           };
+          if (covSave > 1) {
+            payload.coveredMonths = covSave;
+          }
           if (isInvExpense) {
             var eqExpense = isForeignInv
               ? (state.invEquivManual ? fmt.parseDecimalInput(state.invEquivStr) : Math.round((amt / activeInvRate) * 100) / 100)
