@@ -3,10 +3,18 @@
     var root = document.getElementById('modales-root');
     if (!root) return;
 
+    var invFundsList = window.sortAlpha((opts.investmentAccounts || []).slice(), function (a) { return a.name; });
+
     var state = {
       tab: 'cuentas',
       draftAccounts: (opts.accounts || []).map(function (a) { return Object.assign({}, a); }),
-      draftCategories: (opts.categories || []).map(function (c) { return Object.assign({}, c); }),
+      draftCategories: (opts.categories || []).map(function (c) {
+        var copy = Object.assign({}, c);
+        if (copy.type === 'Egreso' && Number(copy.autoInvPct) > 0 && !copy.autoInvStartDate) {
+          copy.autoInvStartDate = window.AppFormat.getTodayISO();
+        }
+        return copy;
+      }),
       newAccName: '',
       newAccKind: 'liquidez',
       newAccIcon: 'auto',
@@ -186,15 +194,29 @@
           var isProtectedDefaultInv = c.type === 'Egreso' && (c.name === 'Inversión de Activos' || c.id === 'cat-e7' || c.id === 'egr-7');
           var showLimitInput = c.type === 'Egreso' && !c.isArq && !isProtectedDefaultInv;
           var curLimit = Number(c.monthlyLimit) > 0 ? String(Math.round(Number(c.monthlyLimit))) : '';
+          var curInvPct = Number(c.autoInvPct) > 0 ? String(Number(c.autoInvPct)) : '';
+          var curInvFund = c.autoInvFund || (invFundsList[0] ? invFundsList[0].name : '');
+          var curInvStart = c.autoInvStartDate || window.AppFormat.getTodayISO();
+          var invFundOpts = invFundsList.map(function (ia) {
+            return '<option value="' + esc(ia.name) + '" ' + (curInvFund === ia.name ? 'selected' : '') + '>' + esc(ia.name) + '</option>';
+          }).join('');
           return (
-            '<div class="config-item" style="gap:0.5rem;flex-wrap:wrap">' +
+            '<div class="config-item" style="gap:0.45rem;flex-wrap:wrap">' +
               '<div style="font-size:0.85rem;color:var(--text-strong);flex:1;min-width:8rem">' + esc(c.name) +
                 (c.isArq ? ' <span class="badge badge-violet">Inversión</span>' : '') +
                 (isProtectedDefaultInv ? ' <span class="badge badge-sky">Por defecto</span>' : '') +
+                (Number(c.autoInvPct) > 0 && c.autoInvFund ? ' <span class="badge badge-emerald" style="font-size:0.65rem">' + Number(c.autoInvPct) + '% &rarr; ' + esc(c.autoInvFund) + '</span>' : '') +
               '</div>' +
-              '<div style="display:flex;align-items:center;gap:0.4rem">' +
+              '<div style="display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap">' +
                 (showLimitInput
-                  ? '<input type="text" inputmode="numeric" class="input cat-limit-input" data-cat-limit-id="' + esc(c.id) + '" placeholder="Tope mes" title="Tope mensual sugerido (opcional)" value="' + esc(curLimit) + '" style="width:6.6rem;padding:0.25rem 0.45rem;font-size:0.74rem;text-align:right" />'
+                  ? '<input type="text" inputmode="numeric" class="input cat-limit-input" data-cat-limit-id="' + esc(c.id) + '" placeholder="Tope mes" title="Tope mensual sugerido (opcional)" value="' + esc(curLimit) + '" style="width:6rem;padding:0.25rem 0.4rem;font-size:0.74rem;text-align:right" />' +
+                    (invFundsList.length > 0
+                      ? '<input type="text" inputmode="decimal" class="input cat-invpct-input" data-cat-invpct-id="' + esc(c.id) + '" placeholder="% Inv" title="Porcentaje de respaldo a inversión (ej. 150)" value="' + esc(curInvPct) + '" style="width:4.1rem;padding:0.25rem 0.35rem;font-size:0.74rem;text-align:right" />' +
+                        '<select class="select cat-invfund-select" data-cat-invfund-id="' + esc(c.id) + '" title="Fondo de inversión para respaldo" style="width:auto;max-width:6.8rem;padding:0.24rem 0.35rem;font-size:0.72rem">' + invFundOpts + '</select>' +
+                        (Number(c.autoInvPct) > 0
+                          ? '<input type="date" class="input cat-invstart-input" data-cat-invstart-id="' + esc(c.id) + '" title="Aplicar regla desde esta fecha" value="' + esc(curInvStart) + '" style="width:7.6rem;padding:0.22rem 0.35rem;font-size:0.7rem" />'
+                          : '')
+                      : '')
                   : '') +
                 (isProtectedDefaultInv
                   ? '<span class="text-dim" title="Concepto por defecto (no eliminable)" style="padding:0.25rem 0.45rem;font-size:0.8rem"><i class="fa-solid fa-lock"></i></span>'
@@ -460,6 +482,47 @@
             if (val > 0) next.monthlyLimit = val;
             else delete next.monthlyLimit;
             return next;
+          });
+        });
+      });
+
+      root.querySelectorAll('.cat-invpct-input').forEach(function (inp) {
+        inp.addEventListener('input', function (e) {
+          var cid = inp.getAttribute('data-cat-invpct-id');
+          var val = window.AppFormat.parseDecimalInput(e.target.value);
+          state.draftCategories = state.draftCategories.map(function (c) {
+            if (c.id !== cid) return c;
+            var next = Object.assign({}, c);
+            if (val > 0) {
+              next.autoInvPct = val;
+              if (!next.autoInvFund && invFundsList[0]) next.autoInvFund = invFundsList[0].name;
+              if (!next.autoInvStartDate) next.autoInvStartDate = window.AppFormat.getTodayISO();
+            } else {
+              delete next.autoInvPct;
+            }
+            return next;
+          });
+        });
+      });
+
+      root.querySelectorAll('.cat-invfund-select').forEach(function (sel) {
+        sel.addEventListener('change', function (e) {
+          var cid = sel.getAttribute('data-cat-invfund-id');
+          var fname = e.target.value;
+          state.draftCategories = state.draftCategories.map(function (c) {
+            if (c.id !== cid) return c;
+            return Object.assign({}, c, { autoInvFund: fname });
+          });
+        });
+      });
+
+      root.querySelectorAll('.cat-invstart-input').forEach(function (inp) {
+        inp.addEventListener('change', function (e) {
+          var cid = inp.getAttribute('data-cat-invstart-id');
+          var dval = String(e.target.value || '').trim();
+          state.draftCategories = state.draftCategories.map(function (c) {
+            if (c.id !== cid) return c;
+            return Object.assign({}, c, { autoInvStartDate: dval || window.AppFormat.getTodayISO() });
           });
         });
       });

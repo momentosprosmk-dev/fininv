@@ -160,6 +160,22 @@
     if (state.activeTab === 'cierre-mes') {
       var notesLen = String(state.closeNotes || '').trim().length;
       var canClose = notesLen > 10;
+      var pendingBackings = (summary.conceptBackingList || []).filter(function (b) { return b.missingToFund > 0; });
+      var backingReminderHtml = pendingBackings.length === 0
+        ? ''
+        : '<div class="alert-banner alert-amber" style="margin-top:0.85rem;margin-bottom:0;font-size:0.78rem">' +
+            '<div style="font-weight:600;margin-bottom:0.35rem"><i class="fa-solid fa-triangle-exclamation"></i> Respaldos de inversión pendientes antes de cerrar:</div>' +
+            '<div style="display:flex;flex-direction:column;gap:0.35rem">' +
+              pendingBackings.map(function (b, bIdx) {
+                return (
+                  '<div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap">' +
+                    '<span><strong>' + esc(b.category) + '</strong> (' + b.pct + '% &rarr; ' + esc(b.fund) + '): faltan <strong>' + esc(mCOP(b.missingToFund)) + '</strong></span>' +
+                    '<button type="button" class="btn btn-secondary btn-cierre-fund" data-cierre-bk="' + bIdx + '" style="padding:0.2rem 0.55rem;font-size:0.72rem">Transferir ' + esc(mCOP(b.missingToFund)) + '</button>' +
+                  '</div>'
+                );
+              }).join('') +
+            '</div>' +
+          '</div>';
       container.innerHTML =
         '<div class="view-sticky-header">' +
           '<h2 class="section-title-upper" style="margin:0">Cerrar Mes Contable</h2>' +
@@ -175,6 +191,7 @@
               '<div class="cierre-stat"><p class="cierre-stat-label">Liquidez Final</p><p class="cierre-stat-val tabular" style="color:var(--text-strong)">' + esc(mCOP(summary.liquidityTotal)) + '</p></div>' +
               '<div class="cierre-stat"><p class="cierre-stat-label">Deuda TC / Balance Pago</p><p class="cierre-stat-val tabular ' + (isSurplus ? 'text-emerald' : 'text-rose') + '">' + esc(mCOP(ccDebt)) + (hide ? '' : ' (' + (isSurplus ? 'Sobra ' : 'Falta ') + esc(mCOP(Math.abs(summary.ccSurplusOrDeficit))) + ')') + '</p></div>' +
             '</div>' +
+            backingReminderHtml +
             '<p id="close-notes-hint" style="margin:0.85rem 0 0.45rem;font-size:0.78rem;color:' + (canClose ? 'var(--emerald)' : 'var(--text-muted)') + '">' +
               (canClose ? 'Observaciones válidas (' + notesLen + ' caracteres).' : 'Ingresa más de 10 caracteres en observaciones para cerrar el mes (' + notesLen + ' / 11).') +
             '</p>' +
@@ -240,6 +257,23 @@
         });
       }
     }
+
+    container.querySelectorAll('.btn-cierre-fund').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var idx = Number(btn.getAttribute('data-cierre-bk'));
+        var pending = (summary.conceptBackingList || []).filter(function (b) { return b.missingToFund > 0; });
+        var bItem = pending[idx];
+        if (!bItem || !window.AppActions || !window.AppActions.openMoveModal) return;
+        window.AppActions.openMoveModal({
+          type: 'Egreso',
+          category: 'Inversión de Activos',
+          invFund: bItem.fund,
+          linkedConcept: bItem.category,
+          amount: bItem.missingToFund,
+          description: 'Respaldo ' + bItem.pct + '%: ' + bItem.category,
+        });
+      });
+    });
 
     var notesInput = document.getElementById('close-notes-input');
     if (notesInput) {

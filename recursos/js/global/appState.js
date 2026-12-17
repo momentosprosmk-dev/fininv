@@ -32,6 +32,9 @@
     pendingDeleteLoanId: null,
     pendingDeleteLoanPayId: null,
     loanFilter: 'Activos',
+    reembActiveTab: 'estado',
+    reembFilter: 'Pendientes',
+    pendingDeleteReembId: null,
     theme: localStorage.getItem(THEME_STORAGE) || 'dark',
     hideValues: localStorage.getItem(HIDE_VALUES_STORAGE) === 'true',
     closeNotes: '',
@@ -227,19 +230,35 @@
 
     var isInv = appState.activeModule === 'inversiones';
     var isPrest = appState.activeModule === 'prestamos';
+    var isReemb = appState.activeModule === 'reembolsos';
     var isFin = appState.activeModule === 'finanzas';
     var subEl = document.getElementById('brand-subtitle');
-    if (subEl) subEl.textContent = isInv ? 'Inversiones' : (isPrest ? 'Préstamos' : 'Finanzas');
+    if (subEl) subEl.textContent = isInv ? 'Inversiones' : (isPrest ? 'Préstamos' : (isReemb ? 'Reembolsos' : 'Finanzas'));
     var brandIconEl = document.getElementById('brand-module-icon');
-    if (brandIconEl) brandIconEl.className = isInv ? 'fa-solid fa-arrow-trend-up' : (isPrest ? 'fa-solid fa-hand-holding-dollar' : 'fa-solid fa-wallet');
+    if (brandIconEl) brandIconEl.className = isInv ? 'fa-solid fa-arrow-trend-up' : (isPrest ? 'fa-solid fa-hand-holding-dollar' : (isReemb ? 'fa-solid fa-receipt' : 'fa-solid fa-wallet'));
     var brandIconBox = document.getElementById('brand-icon-box');
-    if (brandIconBox) brandIconBox.classList.toggle('is-inv', isInv || isPrest);
-    var tabsEl = document.querySelector('.header-tabs:not(#inv-tabs):not(#prest-tabs)');
+    if (brandIconBox) brandIconBox.classList.toggle('is-inv', isInv || isPrest || isReemb);
+    var tabsEl = document.querySelector('.header-tabs:not(#inv-tabs):not(#prest-tabs):not(#reemb-tabs)');
     if (tabsEl) tabsEl.classList.toggle('hidden', !isFin);
     var invTabsEl = document.getElementById('inv-tabs');
     if (invTabsEl) invTabsEl.classList.toggle('hidden', !isInv);
     var prestTabsEl = document.getElementById('prest-tabs');
     if (prestTabsEl) prestTabsEl.classList.toggle('hidden', !isPrest);
+    var reembTabsEl = document.getElementById('reemb-tabs');
+    if (reembTabsEl) reembTabsEl.classList.toggle('hidden', !isReemb);
+    var reembCount = (appState.data.reimbursements || []).length;
+    var reembBadge = document.getElementById('reemb-tab-count-badge');
+    if (reembBadge) reembBadge.textContent = String(reembCount);
+    var reembLabelPc = document.getElementById('reemb-tab-count-label-pc');
+    if (reembLabelPc) reembLabelPc.textContent = 'Reembolsos (' + reembCount + ')';
+    var reembMovCount = (appState.data.reimbursementItems || []).length;
+    var reembMovBadge = document.getElementById('reemb-tab-mov-badge');
+    if (reembMovBadge) reembMovBadge.textContent = String(reembMovCount);
+    var reembMovLabelPc = document.getElementById('reemb-tab-mov-label-pc');
+    if (reembMovLabelPc) reembMovLabelPc.textContent = 'Movimientos (' + reembMovCount + ')';
+    document.querySelectorAll('[data-reemb-tab]').forEach(function (btn) {
+      btn.classList.toggle('active', btn.getAttribute('data-reemb-tab') === appState.reembActiveTab);
+    });
     var prestCount = (appState.data.loans || []).length;
     var prestBadge = document.getElementById('prest-tab-count-badge');
     if (prestBadge) prestBadge.textContent = String(prestCount);
@@ -287,21 +306,26 @@
     var viewCie = document.getElementById('view-cierres');
     var viewInv = document.getElementById('view-inversiones');
     var viewPrest = document.getElementById('view-prestamos');
+    var viewReemb = document.getElementById('view-reembolsos');
 
     var isFin = appState.activeModule === 'finanzas';
     var isInv = appState.activeModule === 'inversiones';
     var isPrest = appState.activeModule === 'prestamos';
+    var isReemb = appState.activeModule === 'reembolsos';
     viewRes.classList.toggle('hidden', !isFin || appState.activeTab !== 'resumen');
     viewMov.classList.toggle('hidden', !isFin || appState.activeTab !== 'movimientos');
     viewCie.classList.toggle('hidden', !isFin || (appState.activeTab !== 'cierres' && appState.activeTab !== 'cierre-mes'));
     if (viewInv) viewInv.classList.toggle('hidden', !isInv);
     if (viewPrest) viewPrest.classList.toggle('hidden', !isPrest);
+    if (viewReemb) viewReemb.classList.toggle('hidden', !isReemb);
 
     var viewState = Object.assign({}, appState, derived);
     if (isInv) {
       window.renderInversionesView(viewState);
     } else if (isPrest) {
       window.renderPrestamosView(viewState);
+    } else if (isReemb) {
+      if (typeof window.renderReembolsosView === 'function') window.renderReembolsosView(viewState);
     } else if (appState.activeTab === 'resumen') {
       window.renderResumenView(viewState);
     } else if (appState.activeTab === 'movimientos') {
@@ -690,6 +714,20 @@
         amount: orig.amount,
       });
     },
+    updateMovementLinkedConcept: function (id, linkedConcept) {
+      var val = String(linkedConcept || '').trim();
+      updateData(function (prev) {
+        return Object.assign({}, prev, {
+          movements: (prev.movements || []).map(function (m) {
+            if (m.id !== id) return m;
+            var next = Object.assign({}, m);
+            if (val) next.linkedConcept = val;
+            else delete next.linkedConcept;
+            return next;
+          }),
+        });
+      });
+    },
     deleteMovement: function (id) {
       appState.pendingDeleteMovementId = null;
       updateData(function (prev) {
@@ -707,6 +745,7 @@
           loanPayments: (prev.loanPayments || []).filter(function (p) {
             return p.linkedMovementId !== id && (!delLoan || p.loanId !== delLoan.id);
           }),
+          reimbursementItems: (prev.reimbursementItems || []).filter(function (it) { return it.linkedMovementId !== id; }),
         });
       });
     },
@@ -1120,6 +1159,165 @@
       appState.pendingDeleteLoanId = id;
       renderApp();
     },
+    setReembFilter: function (f) {
+      appState.reembFilter = f;
+      renderApp();
+    },
+    openNewReimbursement: function () {
+      window.openReimbursementModal({
+        mode: 'new-account',
+        onSave: function (accInput) {
+          var newAcc = {
+            id: 'reemb-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+            name: accInput.name,
+            entity: accInput.entity || '',
+            notes: accInput.notes || '',
+            createdAt: new Date().toISOString(),
+          };
+          updateData(function (prev) {
+            return Object.assign({}, prev, {
+              reimbursements: (prev.reimbursements || []).concat([newAcc]),
+            });
+          });
+        },
+      });
+    },
+    openReimbursementExpense: function (reembId) {
+      var reemb = (appState.data.reimbursements || []).find(function (r) { return r.id === reembId; });
+      if (!reemb) return;
+      var derived = computeDerived();
+      var expAccounts = (appState.data.accounts || []).filter(function (a) { return a.kind === 'liquidez' || a.kind === 'deuda'; }).map(function (a) { return a.name; });
+      window.openReimbursementModal({
+        mode: 'add-expense',
+        reimbursement: reemb,
+        expenseAccounts: expAccounts,
+        accountBalances: derived.summary.endBalances,
+        onSave: function (input) {
+          var nowIso = new Date().toISOString();
+          var itemId = 'reimbitem-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+          var movId = 'mov-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+          var effMonth = window.AppFormat.getAccountingMonthForDate(input.date);
+          var linkedMov = {
+            id: movId,
+            date: input.date,
+            month: effMonth,
+            type: 'Egreso',
+            fromAccount: input.account,
+            toAccount: 'Reembolso',
+            category: 'Reembolsable',
+            description: '[Reembolso: ' + reemb.name + '] ' + input.description,
+            amount: input.amount,
+            isReimbursable: true,
+            reimbursementId: reemb.id,
+            reimbursementType: 'gasto',
+            reimbursementItemId: itemId,
+            createdAt: nowIso,
+          };
+          var newItem = {
+            id: itemId,
+            reimbursementId: reemb.id,
+            type: 'gasto',
+            date: input.date,
+            description: input.description,
+            account: input.account,
+            amount: input.amount,
+            linkedMovementId: movId,
+            createdAt: nowIso,
+          };
+          updateData(function (prev) {
+            return Object.assign({}, prev, {
+              movements: (prev.movements || []).concat([linkedMov]),
+              reimbursementItems: (prev.reimbursementItems || []).concat([newItem]),
+            });
+          });
+        },
+      });
+    },
+    openReimbursementPayment: function (reembId) {
+      var reemb = (appState.data.reimbursements || []).find(function (r) { return r.id === reembId; });
+      if (!reemb) return;
+      var derived = computeDerived();
+      var items = (appState.data.reimbursementItems || []).filter(function (it) { return it.reimbursementId === reembId; });
+      var spent = items.filter(function (it) { return it.type !== 'cobro'; }).reduce(function (a, it) { return a + (Number(it.amount) || 0); }, 0);
+      var paid = items.filter(function (it) { return it.type === 'cobro'; }).reduce(function (a, it) { return a + (Number(it.amount) || 0); }, 0);
+      var pending = Math.max(0, spent - paid);
+      var liqAccounts = (appState.data.accounts || []).filter(function (a) { return a.kind === 'liquidez'; }).map(function (a) { return a.name; });
+      window.openReimbursementModal({
+        mode: 'add-payment',
+        reimbursement: reemb,
+        liquidAccounts: liqAccounts,
+        accountBalances: derived.summary.endBalances,
+        defaultAmount: pending > 0 ? pending : undefined,
+        onSave: function (input) {
+          var nowIso = new Date().toISOString();
+          var itemId = 'reimbitem-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+          var movId = 'mov-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+          var effMonth = window.AppFormat.getAccountingMonthForDate(input.date);
+          var linkedMov = {
+            id: movId,
+            date: input.date,
+            month: effMonth,
+            type: 'Ingreso',
+            fromAccount: 'Reembolso',
+            toAccount: input.account,
+            category: 'Reembolso recibido',
+            description: '[Reembolso: ' + reemb.name + '] ' + input.description,
+            amount: input.amount,
+            isReimbursable: true,
+            reimbursementId: reemb.id,
+            reimbursementType: 'cobro',
+            reimbursementItemId: itemId,
+            createdAt: nowIso,
+          };
+          var newItem = {
+            id: itemId,
+            reimbursementId: reemb.id,
+            type: 'cobro',
+            date: input.date,
+            description: input.description,
+            account: input.account,
+            amount: input.amount,
+            linkedMovementId: movId,
+            createdAt: nowIso,
+          };
+          updateData(function (prev) {
+            return Object.assign({}, prev, {
+              movements: (prev.movements || []).concat([linkedMov]),
+              reimbursementItems: (prev.reimbursementItems || []).concat([newItem]),
+            });
+          });
+        },
+      });
+    },
+    askDeleteReimbursement: function (id) {
+      appState.pendingDeleteReembId = id;
+      renderApp();
+    },
+    deleteReimbursement: function (id) {
+      appState.pendingDeleteReembId = null;
+      updateData(function (prev) {
+        var movIds = new Set(
+          (prev.reimbursementItems || [])
+            .filter(function (it) { return it.reimbursementId === id && it.linkedMovementId; })
+            .map(function (it) { return it.linkedMovementId; })
+        );
+        return Object.assign({}, prev, {
+          reimbursements: (prev.reimbursements || []).filter(function (r) { return r.id !== id; }),
+          reimbursementItems: (prev.reimbursementItems || []).filter(function (it) { return it.reimbursementId !== id; }),
+          movements: (prev.movements || []).filter(function (m) { return !movIds.has(m.id); }),
+        });
+      });
+    },
+    deleteReimbursementItem: function (itemId) {
+      updateData(function (prev) {
+        var target = (prev.reimbursementItems || []).find(function (it) { return it.id === itemId; });
+        var movId = target ? target.linkedMovementId : '';
+        return Object.assign({}, prev, {
+          reimbursementItems: (prev.reimbursementItems || []).filter(function (it) { return it.id !== itemId; }),
+          movements: movId ? (prev.movements || []).filter(function (m) { return m.id !== movId; }) : (prev.movements || []),
+        });
+      });
+    },
     deleteLoan: function (id) {
       appState.pendingDeleteLoanId = null;
       updateData(function (prev) {
@@ -1237,12 +1435,20 @@
       });
     });
 
+    document.querySelectorAll('[data-reemb-tab]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        appState.reembActiveTab = btn.getAttribute('data-reemb-tab');
+        renderApp();
+      });
+    });
+
     document.querySelectorAll('[data-module-switch]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         appState.activeModule = btn.getAttribute('data-module-switch');
         appState.activeTab = 'resumen';
         appState.invActiveTab = 'resumen';
         appState.prestActiveTab = 'estado';
+        appState.reembActiveTab = 'estado';
         closeDropdown();
         renderApp();
       });
@@ -1253,6 +1459,7 @@
       window.openAccountsModal({
         accounts: appState.data.accounts,
         categories: appState.data.categories,
+        investmentAccounts: appState.data.investmentAccounts || [],
         onSave: function (accounts, categories) {
           updateData(function (prev) {
             return Object.assign({}, prev, { accounts: accounts, categories: categories });

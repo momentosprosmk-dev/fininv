@@ -219,15 +219,17 @@
         limitByCat[String(c.name || '').trim().toLowerCase()] = Number(c.monthlyLimit);
       }
     });
+    var invFunds = summary.investmentsByFund || [];
+    var maxConsumoVal = summary.expensesByCategory.length > 0 ? summary.expensesByCategory[0].amount : 0;
+    var maxInvVal = invFunds.length > 0 ? invFunds[0].amount : 0;
+    var maxGlobalConceptRef = Math.max(1, maxConsumoVal, maxInvVal);
     function renderConceptBarList(items, labelKey, fillClass, useLimits) {
-      var maxAmt = items.length > 0 && items[0].amount > 0 ? items[0].amount : 1;
+      var maxAmt = maxGlobalConceptRef;
       return '<div class="cat-bar-list">' + items.map(function (item) {
         var catLimit = useLimits ? (limitByCat[String(item[labelKey] || '').trim().toLowerCase()] || 0) : 0;
         var hasLimit = catLimit > 0;
         var pctOfLimit = hasLimit ? Math.round((item.amount / catLimit) * 100) : 0;
-        var pct = hasLimit
-          ? Math.min(100, Math.max(4, pctOfLimit))
-          : Math.max(4, Math.round((item.amount / maxAmt) * 100));
+        var pct = Math.max(4, Math.round((item.amount / maxAmt) * 100));
         var barColor = '';
         var limitTag = '';
         if (hasLimit) {
@@ -254,7 +256,6 @@
       }).join('') + '</div>';
     }
 
-    var invFunds = summary.investmentsByFund || [];
     var hasConsumption = summary.expensesByCategory.length > 0;
     var hasInvestments = invFunds.length > 0;
 
@@ -276,6 +277,41 @@
         '</div>'
       : '';
 
+    var backingList = summary.conceptBackingList || [];
+    var backingHtml = backingList.length === 0
+      ? ''
+      : '<section class="card" style="margin-bottom:1.25rem">' +
+          '<h3 class="section-title" style="display:flex;align-items:center;gap:0.45rem;margin-bottom:0.75rem">' +
+            '<i class="fa-solid fa-shield-halved text-emerald"></i> Respaldo de Inversión por Concepto' +
+          '</h3>' +
+          '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:0.65rem">' +
+            backingList.map(function (b, bIdx) {
+              var isOk = b.missingToFund <= 0 && b.funded > 0;
+              var statusPill = b.missingToFund > 0
+                ? '<span class="badge badge-rose" style="font-size:0.68rem">Faltan ' + esc(mCOP(b.missingToFund)) + '</span>'
+                : (isOk
+                    ? '<span class="badge badge-emerald" style="font-size:0.68rem">Cubierto · disp. ' + esc(mCOP(b.remainingBacking)) + '</span>'
+                    : '<span class="badge badge-violet" style="font-size:0.68rem">Sin tope</span>');
+              return (
+                '<div class="config-box" style="margin:0;padding:0.65rem 0.8rem">' +
+                  '<div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap">' +
+                    '<div style="font-size:0.82rem;font-weight:600;color:var(--text-strong)">' + esc(b.category) + ' <span style="font-weight:400;color:var(--text-muted)">(' + b.pct + '% &rarr; ' + esc(b.fund) + ')</span></div>' +
+                    statusPill +
+                  '</div>' +
+                  '<div style="margin-top:0.35rem;display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap;font-size:0.74rem;color:var(--text-muted)">' +
+                    '<span>Fondeado: <strong class="tabular" style="color:var(--text-strong)">' + esc(mCOP(b.funded)) + '</strong>' + (b.carryIn > 0 ? ' <span style="font-size:0.68rem">(incl. ' + esc(mCOP(b.carryIn)) + ' ant.)</span>' : '') + ' · Consumido: <strong class="tabular">' + esc(mCOP(b.consumedFromBacking)) + '</strong></span>' +
+                    (b.missingToFund > 0
+                      ? '<button type="button" class="btn btn-primary btn-fund-backing" data-backing-idx="' + bIdx + '" style="padding:0.25rem 0.6rem;font-size:0.72rem">' +
+                          '<i class="fa-solid fa-arrow-up-right-from-square"></i> Transferir ' + esc(mCOP(b.missingToFund)) +
+                        '</button>'
+                      : '') +
+                  '</div>' +
+                '</div>'
+              );
+            }).join('') +
+          '</div>' +
+        '</section>';
+
     var catHtml = consumptionHtml + investmentsHtml;
 
     var closedBadge = state.existingClose
@@ -294,6 +330,7 @@
       '</section>' +
       thermometerHtml +
       kpisHtml +
+      backingHtml +
       '<section class="resumen-panels">' +
         '<div class="card">' +
           '<h3 class="section-title">Cuentas Pagadas / Obligaciones del Mes</h3>' +
@@ -325,6 +362,22 @@
         }
       });
     }
+
+    container.querySelectorAll('.btn-fund-backing').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var bIdx = Number(btn.getAttribute('data-backing-idx'));
+        var bItem = (summary.conceptBackingList || [])[bIdx];
+        if (!bItem) return;
+        window.AppActions.openMoveModal({
+          type: 'Egreso',
+          category: 'Inversión de Activos',
+          invFund: bItem.fund,
+          linkedConcept: bItem.category,
+          amount: bItem.missingToFund > 0 ? bItem.missingToFund : undefined,
+          description: 'Respaldo ' + bItem.pct + '%: ' + bItem.category,
+        });
+      });
+    });
 
     var payBtn = document.getElementById('btn-quick-pay-cc');
     if (payBtn) {

@@ -43,6 +43,8 @@
       investmentMovements: [],
       loans: [],
       loanPayments: [],
+      reimbursements: [],
+      reimbursementItems: [],
       exchangeRates: { USD: { live: 4300, custom: null, updatedAt: null } },
     };
   }
@@ -128,6 +130,8 @@
         investmentMovements: parsed.investmentMovements || [],
         loans: parsed.loans || [],
         loanPayments: parsed.loanPayments || [],
+        reimbursements: parsed.reimbursements || [],
+        reimbursementItems: parsed.reimbursementItems || [],
         exchangeRates: parsed.exchangeRates || { USD: { live: 4300, custom: null, updatedAt: null } },
       });
     } catch (e) {

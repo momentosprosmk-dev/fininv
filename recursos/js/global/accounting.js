@@ -137,9 +137,10 @@
       if (movMonth !== targetMonth) return;
 
       var amt = Number(mov.amount) || 0;
-      if (mov.type === 'Ingreso') {
+      var isReimbMov = Boolean(mov.isReimbursable) || mov.category === 'Reembolsable' || mov.category === 'Reembolso recibido';
+      if (mov.type === 'Ingreso' && !isReimbMov) {
         totalIncome += amt;
-      } else if (mov.type === 'Egreso') {
+      } else if (mov.type === 'Egreso' && !isReimbMov) {
         var isArq = arqCategoryNames.has(mov.category);
         if (isArq) {
           totalArqInvestment += amt;
@@ -314,6 +315,80 @@
       })
       .sort(function (a, b) { return b.amount - a.amount; });
 
+    var conceptBackingList = [];
+    (data.categories || []).filter(function (c) {
+      return c && c.type === 'Egreso' && !c.isArq && Number(c.autoInvPct) > 0 && c.autoInvFund;
+    }).forEach(function (c) {
+      var catLower = String(c.name || '').trim().toLowerCase();
+      var pct = Number(c.autoInvPct) || 0;
+      var limit = Number(c.monthlyLimit) || 0;
+      var startRuleDate = c.autoInvStartDate ? String(c.autoInvStartDate).slice(0, 10) : '';
+      var spentByM = {};
+      var fundedByM = {};
+      var monthsSet = new Set([targetMonth]);
+
+      (data.movements || []).forEach(function (m) {
+        var mm = getMovMonth(m);
+        if (!mm || mm > targetMonth || m.type !== 'Egreso') return;
+        if (startRuleDate && m.date && String(m.date).slice(0, 10) < startRuleDate) return;
+        if (arqCategoryNames.has(m.category)) {
+          if (String(m.linkedConcept || '').trim().toLowerCase() === catLower) {
+            fundedByM[mm] = (fundedByM[mm] || 0) + (Number(m.amount) || 0);
+            monthsSet.add(mm);
+          }
+        } else if (String(m.category || '').trim().toLowerCase() === catLower) {
+          spentByM[mm] = (spentByM[mm] || 0) + (Number(m.amount) || 0);
+          monthsSet.add(mm);
+        }
+      });
+
+      var sortedMonths = Array.from(monthsSet).sort();
+      var carry = 0;
+      var targetCarryIn = 0;
+      var targetFundedInM = 0;
+      var targetSpent = 0;
+      var targetConsumed = 0;
+      var targetRemaining = 0;
+
+      sortedMonths.forEach(function (mk) {
+        var fInM = fundedByM[mk] || 0;
+        var sInM = spentByM[mk] || 0;
+        var consInM = Math.round(sInM * (pct / 100));
+        var availInM = carry + fInM;
+        var endCarry = Math.max(0, availInM - consInM);
+        if (mk === targetMonth) {
+          targetCarryIn = carry;
+          targetFundedInM = fInM;
+          targetSpent = sInM;
+          targetConsumed = consInM;
+          targetRemaining = endCarry;
+        }
+        carry = endCarry;
+      });
+
+      var fundedTotal = targetCarryIn + targetFundedInM;
+      var requiredTotal = Math.round(Math.max(limit, targetSpent) * (pct / 100));
+      conceptBackingList.push({
+        category: c.name,
+        fund: c.autoInvFund,
+        pct: pct,
+        limit: limit,
+        spent: targetSpent,
+        requiredBase: Math.round(limit * (pct / 100)),
+        consumedFromBacking: targetConsumed,
+        requiredTotal: requiredTotal,
+        carryIn: targetCarryIn,
+        fundedInMonth: targetFundedInM,
+        funded: fundedTotal,
+        remainingBacking: targetRemaining,
+        missingToFund: Math.max(0, requiredTotal - fundedTotal),
+      });
+    });
+
+    var totalHistoricalRuleInvested = (data.movements || []).filter(function (m) {
+      return m.type === 'Egreso' && arqCategoryNames.has(m.category) && Boolean(String(m.linkedConcept || '').trim());
+    }).reduce(function (acc, m) { return acc + (Number(m.amount) || 0); }, 0);
+
     return {
       month: targetMonth,
       totalIncome: totalIncome,
@@ -333,6 +408,8 @@
       ccSurplusOrDeficit: liquidityTotal - (totalDebt + totalPendingCreditInstallments),
       expensesByCategory: expensesByCategory,
       investmentsByFund: investmentsByFund,
+      conceptBackingList: conceptBackingList,
+      totalHistoricalRuleInvested: totalHistoricalRuleInvested,
     };
   }
 

@@ -23,7 +23,8 @@
       fromAccount: preset.fromAccount || '',
       toAccount: preset.toAccount || '',
       category: preset.category || '',
-      invFund: '',
+      invFund: preset.invFund || '',
+      linkedConcept: preset.linkedConcept || '',
       invRateStr: '',
       invEquivStr: '',
       invEquivManual: false,
@@ -256,6 +257,21 @@
           '</div>'
         : '';
 
+      var backingRuleCats = categories.filter(function (c) {
+        return c && c.type === 'Egreso' && !c.isArq && Number(c.autoInvPct) > 0 && c.autoInvFund;
+      });
+      var linkedConceptHtml = (isInvExpense && backingRuleCats.length > 0)
+        ? '<div class="field-group" style="margin-top:0.65rem;margin-bottom:0">' +
+            '<label class="field-label">Respalda a concepto (opcional)</label>' +
+            '<select id="mm-linked-concept" class="select">' +
+              '<option value="">Ninguno (inversión normal)</option>' +
+              backingRuleCats.map(function (c) {
+                return '<option value="' + esc(c.name) + '" ' + (state.linkedConcept === c.name ? 'selected' : '') + '>' + esc(c.name) + ' (' + Number(c.autoInvPct) + '% → ' + esc(c.autoInvFund) + ')</option>';
+              }).join('') +
+            '</select>' +
+          '</div>'
+        : '';
+
       var invFundHtml = '';
       if (needsInvFund) {
         var invOpts = '<option value="">Selecciona fondo de inversión...</option>' + window.sortAlpha(investmentAccounts, function (ia) { return ia.name; }).map(function (ia) {
@@ -278,8 +294,54 @@
                   '</p>' +
                 '</div>'
               : '') +
+            linkedConceptHtml +
           '</div>';
       }
+
+      var buildBackingNoticeHtml = function (amtVal) {
+        if (state.type !== 'Egreso' || isInvExpense || !selectedCatObj || !(Number(selectedCatObj.autoInvPct) > 0) || !selectedCatObj.autoInvFund) {
+          return '';
+        }
+        var startRuleDate = selectedCatObj.autoInvStartDate ? String(selectedCatObj.autoInvStartDate).slice(0, 10) : '';
+        if (startRuleDate && state.date < startRuleDate) return '';
+        var effM = window.AppFormat.getAccountingMonthForDate(state.date);
+        var catLower = String(selectedCatObj.name || '').trim().toLowerCase();
+        var pctRule = Number(selectedCatObj.autoInvPct);
+        var spByM = {};
+        var fnByM = {};
+        var mSet = new Set([effM]);
+        movements.forEach(function (m) {
+          var mm = m.date ? window.AppFormat.getAccountingMonthForDate(m.date) : m.month;
+          if (!mm || mm > effM || m.type !== 'Egreso') return;
+          if (startRuleDate && m.date && String(m.date).slice(0, 10) < startRuleDate) return;
+          if (String(m.linkedConcept || '').trim().toLowerCase() === catLower) {
+            fnByM[mm] = (fnByM[mm] || 0) + (Number(m.amount) || 0);
+            mSet.add(mm);
+          } else if (String(m.category || '').trim().toLowerCase() === catLower) {
+            spByM[mm] = (spByM[mm] || 0) + (Number(m.amount) || 0);
+            mSet.add(mm);
+          }
+        });
+        var sortedMs = Array.from(mSet).sort();
+        var bkCarry = 0;
+        var fundedNow = 0;
+        var spentBefore = 0;
+        sortedMs.forEach(function (mk) {
+          var fM = fnByM[mk] || 0;
+          var sM = spByM[mk] || 0;
+          if (mk === effM) {
+            fundedNow = bkCarry + fM;
+            spentBefore = sM;
+          }
+          bkCarry = Math.max(0, (bkCarry + fM) - Math.round(sM * (pctRule / 100)));
+        });
+        var reqAfter = Math.round((spentBefore + Math.max(0, amtVal)) * (pctRule / 100));
+        var diffAfter = fundedNow - reqAfter;
+        return diffAfter >= 0
+          ? '<div class="alert-banner alert-emerald" style="font-size:0.78rem;margin-bottom:0.75rem"><i class="fa-solid fa-shield-halved"></i> Respaldo en <strong>' + esc(selectedCatObj.autoInvFund) + '</strong> (' + pctRule + '%): cubierto. Te quedarán <strong>' + esc(fmt.formatCOP(diffAfter)) + '</strong> disponibles tras este gasto.</div>'
+          : '<div class="alert-banner alert-amber" style="font-size:0.78rem;margin-bottom:0.75rem"><i class="fa-solid fa-triangle-exclamation"></i> Con este gasto, tu respaldo en <strong>' + esc(selectedCatObj.autoInvFund) + '</strong> (' + pctRule + '%) tendrá un faltante de <strong>' + esc(fmt.formatCOP(Math.abs(diffAfter))) + '</strong>.</div>';
+      };
+      var backingNoticeHtml = '<div id="mm-backing-banner">' + buildBackingNoticeHtml(parsedAmount) + '</div>';
 
       var arqBanner = (state.type === 'Egreso' && selectedCatObj && selectedCatObj.isArq)
         ? '<div class="alert-banner alert-indigo">Los aportes a <strong>' + esc(selectedCatObj.name) + '</strong> se separan de tu consumo mensual y se contabilizan en el módulo de Inversiones.</div>'
@@ -329,6 +391,7 @@
               '</div>' +
               (state.type === 'Traspaso' && targetCreditAcc ? creditBoxHtml : amountFieldHtml) +
               coveredMonthsHtml +
+              backingNoticeHtml +
               invFundHtml +
               '<div class="field-group" style="margin-bottom:0">' +
                 '<label class="obs-toggle-row">' +
@@ -473,6 +536,13 @@
         });
       }
 
+      var linkedConceptSel = document.getElementById('mm-linked-concept');
+      if (linkedConceptSel) {
+        linkedConceptSel.addEventListener('change', function (e) {
+          state.linkedConcept = e.target.value;
+        });
+      }
+
       var invEquivInp = document.getElementById('mm-inv-equiv');
       if (invEquivInp) {
         invEquivInp.addEventListener('input', function (e) {
@@ -599,6 +669,9 @@
           if (covSave > 1) {
             payload.coveredMonths = covSave;
           }
+          if (isInvExpense && state.linkedConcept) {
+            payload.linkedConcept = state.linkedConcept;
+          }
           if (isInvExpense) {
             var eqExpense = isForeignInv
               ? (state.invEquivManual ? fmt.parseDecimalInput(state.invEquivStr) : Math.round((amt / activeInvRate) * 100) / 100)
@@ -681,6 +754,10 @@
               ? 'Finanzas: ' + esc(fmt.formatCOP(amt)) + ' &rarr; Fondo: ' + esc(fmt.formatCurrency(eqNow, invCur)) + ' (1 ' + esc(invCur) + ' ≈ ' + esc(fmt.formatCOP(amt / eqNow)) + ')'
               : 'Ingresa el monto equivalente en ' + esc(invCur) + ' (tasa ref: ' + esc(fmt.formatCOP(activeInvRate)) + ').';
           }
+        }
+        var bkBannerEl = document.getElementById('mm-backing-banner');
+        if (bkBannerEl) {
+          bkBannerEl.innerHTML = buildBackingNoticeHtml(amt);
         }
 
         if (targetCreditAcc) {

@@ -48,6 +48,10 @@
                 <i class="fa-solid fa-hand-holding-dollar"></i>
                 <span>Préstamos</span>
               </button>
+              <button type="button" id="btn-mod-reembolsos" class="dropdown-item" data-module-switch="reembolsos">
+                <i class="fa-solid fa-receipt"></i>
+                <span>Reembolsos</span>
+              </button>
 
               <div class="dropdown-divider"></div>
 
@@ -179,6 +183,25 @@
       <i class="fa-solid fa-list-ul"></i>
       <span id="prest-tab-mov-badge" class="tab-badge-mobile">0</span>
       <span id="prest-tab-mov-label-pc" class="tab-label-pc">Movimientos (0)</span>
+    </button>
+  </nav>
+
+  <nav id="reemb-tabs" class="header-tabs hidden" aria-label="Secciones de Reembolsos">
+    <button type="button" class="tab-btn active" data-reemb-tab="estado" title="Estado Financiero">
+      <i class="fa-solid fa-chart-pie"></i>
+      <span class="tab-label-pc">Estado Financiero</span>
+    </button>
+
+    <button type="button" class="tab-btn" data-reemb-tab="lista" title="Reembolsos">
+      <i class="fa-solid fa-receipt"></i>
+      <span id="reemb-tab-count-badge" class="tab-badge-mobile">0</span>
+      <span id="reemb-tab-count-label-pc" class="tab-label-pc">Reembolsos (0)</span>
+    </button>
+
+    <button type="button" class="tab-btn" data-reemb-tab="movimientos" title="Movimientos">
+      <i class="fa-solid fa-list-ul"></i>
+      <span id="reemb-tab-mov-badge" class="tab-badge-mobile">0</span>
+      <span id="reemb-tab-mov-label-pc" class="tab-label-pc">Movimientos (0)</span>
     </button>
   </nav>
 </header>

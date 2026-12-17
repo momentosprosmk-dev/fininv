@@ -28,6 +28,7 @@
     var invFunds = summary.investmentsByFund || [];
     var totalConsumo = Number(summary.totalConsumptionExpense) || 0;
     var totalInv = Number(summary.totalArqInvestment) || 0;
+    var totalRuleInvHist = Number(summary.totalHistoricalRuleInvested) || 0;
     var monthLabel = fmt.formatMonthLabel(opts.month || fmt.getCurrentMonthKey());
     var enabled = isAwarenessEnabled();
     var limitByCat = {};
@@ -37,7 +38,9 @@
       }
     });
 
-    var maxExp = expenses.length > 0 && expenses[0].amount > 0 ? expenses[0].amount : 1;
+    var maxExpVal = expenses.length > 0 && expenses[0].amount > 0 ? expenses[0].amount : 0;
+    var maxInvVal = invFunds.length > 0 && invFunds[0].amount > 0 ? invFunds[0].amount : 0;
+    var maxRef = Math.max(1, maxExpVal, maxInvVal);
     var expListHtml = expenses.length === 0
       ? '<p class="text-dim" style="text-align:center;padding:1.25rem 0;font-size:0.85rem">Sin egresos de consumo registrados en este mes.</p>'
       : '<div class="cat-bar-list">' + expenses.map(function (item, idx) {
@@ -45,11 +48,9 @@
           var catLimit = limitByCat[catKey] || 0;
           var hasLimit = catLimit > 0;
           var pctOfLimit = hasLimit ? Math.round((item.amount / catLimit) * 100) : 0;
-          var pctWidth = hasLimit
-            ? Math.min(100, Math.max(4, pctOfLimit))
-            : Math.max(4, Math.round((item.amount / maxExp) * 100));
-          var sharePct = totalConsumo > 0 ? Math.round((item.amount / totalConsumo) * 100) : 0;
-          var isTop = idx === 0 && expenses.length > 1;
+          var relPct = Math.round((item.amount / maxRef) * 100);
+          var pctWidth = Math.max(4, relPct);
+          var isTop = idx === 0 && maxExpVal >= maxInvVal && expenses.length > 1;
           var barColor = '';
           var limitBadge = '';
           if (hasLimit) {
@@ -73,7 +74,7 @@
                 '</span>' +
                 '<span class="tabular" style="font-weight:600;color:var(--text-strong)">' +
                   esc(mCOP(item.amount)) +
-                  ' <span style="font-size:0.72rem;font-weight:500;color:var(--text-muted)">(' + sharePct + '%)</span>' +
+                  ' <span style="font-size:0.72rem;font-weight:500;color:var(--text-muted)">(' + relPct + '%)</span>' +
                 '</span>' +
               '</div>' +
               '<div class="cat-bar-track"><div class="cat-bar-fill" style="width:' + pctWidth + '%;' + barColor + '"></div></div>' +
@@ -81,7 +82,36 @@
           );
         }).join('') + '</div>';
 
-    var maxInv = invFunds.length > 0 && invFunds[0].amount > 0 ? invFunds[0].amount : 1;
+    var backingList = summary.conceptBackingList || [];
+    var backingHtml = backingList.length === 0
+      ? ''
+      : '<div style="margin-top:0.95rem;padding-top:0.85rem;border-top:1px solid var(--border-subtle)">' +
+          '<div style="font-size:0.8rem;font-weight:600;color:var(--text-strong);margin-bottom:0.55rem;display:flex;align-items:center;gap:0.4rem">' +
+            '<i class="fa-solid fa-shield-halved text-emerald"></i> Respaldo de Inversión' +
+          '</div>' +
+          '<div style="display:flex;flex-direction:column;gap:0.45rem">' +
+            backingList.map(function (b, bIdx) {
+              var pill = b.missingToFund > 0
+                ? '<span class="badge badge-rose" style="font-size:0.65rem">Faltan ' + esc(mCOP(b.missingToFund)) + '</span>'
+                : '<span class="badge badge-emerald" style="font-size:0.65rem">Disp. ' + esc(mCOP(b.remainingBacking)) + '</span>';
+              return (
+                '<div class="config-box" style="margin:0;padding:0.5rem 0.7rem">' +
+                  '<div style="display:flex;align-items:center;justify-content:space-between;gap:0.4rem;flex-wrap:wrap">' +
+                    '<span style="font-size:0.78rem;font-weight:600;color:var(--text-strong)">' + esc(b.category) + ' <span style="font-weight:400;color:var(--text-muted)">(' + b.pct + '% → ' + esc(b.fund) + ')</span></span>' +
+                    pill +
+                  '</div>' +
+                  '<div style="margin-top:0.3rem;display:flex;align-items:center;justify-content:space-between;gap:0.4rem;flex-wrap:wrap;font-size:0.72rem;color:var(--text-muted)">' +
+                    '<span>Fondeado: <strong class="tabular" style="color:var(--text-strong)">' + esc(mCOP(b.funded)) + '</strong>' + (b.carryIn > 0 ? ' (' + esc(mCOP(b.carryIn)) + ' ant.)' : '') + ' · Usado: <strong class="tabular">' + esc(mCOP(b.consumedFromBacking)) + '</strong></span>' +
+                    (b.missingToFund > 0
+                      ? '<button type="button" class="btn btn-primary aw-fund-backing" data-aw-backing="' + bIdx + '" style="padding:0.2rem 0.55rem;font-size:0.7rem">Transferir ' + esc(mCOP(b.missingToFund)) + '</button>'
+                      : '') +
+                  '</div>' +
+                '</div>'
+              );
+            }).join('') +
+          '</div>' +
+        '</div>';
+
     var invHtml = invFunds.length === 0
       ? ''
       : '<div style="margin-top:1rem;padding-top:0.85rem;border-top:1px solid var(--border-subtle)">' +
@@ -92,12 +122,16 @@
             '<span class="tabular text-violet" style="font-size:0.82rem;font-weight:600">' + esc(mCOP(totalInv)) + '</span>' +
           '</div>' +
           '<div class="cat-bar-list">' + invFunds.map(function (item) {
-            var pctWidth = Math.max(4, Math.round((item.amount / maxInv) * 100));
+            var relInvPct = Math.round((item.amount / maxRef) * 100);
+            var pctWidth = Math.max(4, relInvPct);
             return (
               '<div>' +
                 '<div class="cat-bar-head">' +
                   '<span style="color:var(--text-main)">' + esc(item.fund) + '</span>' +
-                  '<span class="tabular" style="font-weight:600;color:var(--text-strong)">' + esc(mCOP(item.amount)) + '</span>' +
+                  '<span class="tabular" style="font-weight:600;color:var(--text-strong)">' +
+                    esc(mCOP(item.amount)) +
+                    ' <span style="font-size:0.72rem;font-weight:500;color:var(--text-muted)">(' + relInvPct + '%)</span>' +
+                  '</span>' +
                 '</div>' +
                 '<div class="cat-bar-track"><div class="cat-bar-fill arq" style="width:' + pctWidth + '%"></div></div>' +
               '</div>'
@@ -130,10 +164,16 @@
                 '<div class="tabular text-violet" style="font-size:0.95rem;font-weight:700">' + esc(mCOP(totalInv)) + '</div>' +
               '</div>' +
             '</div>' +
+            (totalRuleInvHist > 0
+              ? '<div style="margin-top:0.45rem;font-size:0.72rem;color:var(--emerald);display:flex;align-items:center;gap:0.35rem">' +
+                  '<i class="fa-solid fa-trophy"></i> <span>Invertido acumulado por reglas de control: <strong class="tabular">' + esc(mCOP(totalRuleInvHist)) + '</strong></span>' +
+                '</div>'
+              : '') +
           '</div>' +
           '<div class="modal-body-scroll">' +
             '<p style="margin:0 0 0.75rem;font-size:0.78rem;color:var(--text-muted)">Revisa cómo va tu distribución este mes antes de registrar nuevos gastos.</p>' +
             expListHtml +
+            backingHtml +
             invHtml +
           '</div>' +
           '<div class="modal-bottom-fixed" style="padding:0.75rem 1.25rem">' +
@@ -161,6 +201,21 @@
         if (icon) icon.className = 'fa-regular ' + (enabled ? 'fa-eye' : 'fa-eye-slash');
       });
     }
+    root.querySelectorAll('.aw-fund-backing').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var bIdx = Number(btn.getAttribute('data-aw-backing'));
+        var bItem = backingList[bIdx];
+        if (!bItem || !window.AppActions || !window.AppActions.openMoveModal) return;
+        window.AppActions.openMoveModal({
+          type: 'Egreso',
+          category: 'Inversión de Activos',
+          invFund: bItem.fund,
+          linkedConcept: bItem.category,
+          amount: bItem.missingToFund > 0 ? bItem.missingToFund : undefined,
+          description: 'Respaldo ' + bItem.pct + '%: ' + bItem.category,
+        });
+      });
+    });
   }
 
   window.isAwarenessModalEnabled = isAwarenessEnabled;

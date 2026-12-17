@@ -49,6 +49,16 @@
       return '<button type="button" class="filter-pill ' + active + '" data-filter="' + t + '">' + t + '</button>';
     }).join('');
 
+    var backingCats = ((state.data && state.data.categories) || []).filter(function (c) {
+      return c && c.type === 'Egreso' && !c.isArq && Number(c.autoInvPct) > 0 && c.autoInvFund;
+    });
+    var arqCatNames = new Set(
+      ((state.data && state.data.categories) || [])
+        .filter(function (c) { return c && c.type === 'Egreso' && c.isArq; })
+        .map(function (c) { return c.name; })
+    );
+    arqCatNames.add('Inversión de Activos');
+
     var rowsHtml = state.monthMovements.length === 0
       ? '<tr><td colspan="7" class="text-dim" style="text-align:center;padding:2.5rem 1rem">No hay movimientos registrados con estos filtros.</td></tr>'
       : state.monthMovements.map(function (m) {
@@ -66,13 +76,25 @@
 
           var amountClass = m.type === 'Ingreso' ? 'text-emerald' : (m.type === 'Egreso' ? 'text-rose' : 'text-sky');
           var prefix = m.type === 'Ingreso' ? '+' : (m.type === 'Egreso' ? '-' : '');
+          var isInvMov = m.type === 'Egreso' && arqCatNames.has(m.category);
+          var respaldaCtrl = (isInvMov && backingCats.length > 0)
+            ? '<div style="margin-top:0.25rem">' +
+                '<select class="select mov-respalda-select" data-mov-id="' + esc(m.id) + '" style="width:auto;padding:0.12rem 0.4rem;font-size:0.7rem;border-radius:0.4rem" title="Concepto respaldado">' +
+                  '<option value="">Inversión normal</option>' +
+                  backingCats.map(function (bc) {
+                    var sel = String(m.linkedConcept || '').trim().toLowerCase() === String(bc.name || '').trim().toLowerCase();
+                    return '<option value="' + esc(bc.name) + '" ' + (sel ? 'selected' : '') + '>Respalda: ' + esc(bc.name) + '</option>';
+                  }).join('') +
+                '</select>' +
+              '</div>'
+            : '';
 
           return (
             '<tr>' +
               '<td class="text-muted" style="white-space:nowrap">' + esc(m.date) + '</td>' +
               '<td><span class="badge ' + typeBadgeClass(m.type) + '">' + esc(m.type) + '</span></td>' +
               '<td style="font-weight:500;color:var(--text-strong)">' + esc(m.category) + '</td>' +
-              '<td class="text-muted">' + esc(m.description) + '</td>' +
+              '<td class="text-muted">' + esc(m.description) + respaldaCtrl + '</td>' +
               '<td class="text-muted" style="font-size:0.75rem;white-space:nowrap">' + esc(m.fromAccount) + ' &rarr; ' + esc(m.toAccount) + '</td>' +
               '<td class="text-right tabular ' + amountClass + '" style="font-weight:600;white-space:nowrap">' + (hide ? '' : prefix) + esc(mCOP(m.amount)) + '</td>' +
               '<td class="text-right">' + actionCell + '</td>' +
@@ -81,6 +103,12 @@
         }).join('');
 
     function bindRowDeleteActions(scope) {
+      scope.querySelectorAll('.mov-respalda-select').forEach(function (sel) {
+        sel.addEventListener('change', function (e) {
+          window.AppActions.updateMovementLinkedConcept(sel.getAttribute('data-mov-id'), e.target.value);
+        });
+      });
+
       scope.querySelectorAll('[data-dup-mov]').forEach(function (btn) {
         btn.addEventListener('click', function () {
           window.AppActions.duplicateMovement(btn.getAttribute('data-dup-mov'));

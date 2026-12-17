@@ -91,6 +91,7 @@
           .replace(/\s*\[icon:[a-z]+\]/g, '')
           .replace(/\s*\[credito:[^\]]+\]/g, '')
           .replace(/\s*\[corte:\d+\]/g, '')
+          .replace(/\s*\[reembList:[^\]]+\]/g, '')
           .trim();
         var parts = [];
         if (cleanDesc) parts.push(cleanDesc);
@@ -102,12 +103,24 @@
           var closeDay = window.AppFormat.getMonthCloseDay();
           if (closeDay > 0) parts.push('[corte:' + closeDay + ']');
         }
+        if (idx === 0 && (data.reimbursements || []).length > 0) {
+          try {
+            var encodedReemb = btoa(unescape(encodeURIComponent(JSON.stringify(data.reimbursements))));
+            parts.push('[reembList:' + encodedReemb + ']');
+          } catch (e) { /* ignore */ }
+        }
         return [a.id || 'cta-' + (idx + 1), a.name, a.kind, parts.join(' '), a.initialBalance, a.creditLimit != null ? a.creditLimit : ''];
       }),
       tiposEgresos: cats.filter(function (c) { return c.type === 'Egreso'; }).map(function (c) {
-        var cleanCatDesc = String(c.description || '').replace(/\s*\[tope:[^\]]+\]/g, '').trim();
+        var cleanCatDesc = String(c.description || '')
+          .replace(/\s*\[tope:[^\]]+\]/g, '')
+          .replace(/\s*\[invRegla:[^\]]+\]/g, '')
+          .trim();
         if (Number(c.monthlyLimit) > 0) {
           cleanCatDesc = (cleanCatDesc ? cleanCatDesc + ' ' : '') + '[tope:' + Math.round(Number(c.monthlyLimit)) + ']';
+        }
+        if (Number(c.autoInvPct) > 0 && c.autoInvFund) {
+          cleanCatDesc = (cleanCatDesc ? cleanCatDesc + ' ' : '') + '[invRegla:' + Number(c.autoInvPct) + ':' + c.autoInvFund + (c.autoInvStartDate ? ':' + c.autoInvStartDate : '') + ']';
         }
         return [c.id, c.name, cleanCatDesc, c.isArq ? 'SI' : 'NO'];
       }),
@@ -122,6 +135,8 @@
           .replace(/\s*\[cuotaReq:[^\]]+\]/g, '')
           .replace(/\s*\[capPagado:[^\]]+\]/g, '')
           .replace(/\s*\[mesesCubiertos:[^\]]+\]/g, '')
+          .replace(/\s*\[respalda:[^\]]+\]/g, '')
+          .replace(/\s*\[reembMov:[^\]]+\]/g, '')
           .trim();
         if (Number(m.creditRequiredAmount) > 0) {
           desc = (desc ? desc + ' ' : '') + '[cuotaReq:' + Number(m.creditRequiredAmount) + ']';
@@ -131,6 +146,12 @@
         }
         if (Number(m.coveredMonths) > 1) {
           desc = (desc ? desc + ' ' : '') + '[mesesCubiertos:' + Math.round(Number(m.coveredMonths)) + ']';
+        }
+        if (m.linkedConcept) {
+          desc = (desc ? desc + ' ' : '') + '[respalda:' + m.linkedConcept + ']';
+        }
+        if (m.isReimbursable && m.reimbursementId) {
+          desc = (desc ? desc + ' ' : '') + '[reembMov:' + m.reimbursementId + ':' + (m.reimbursementType || 'gasto') + ':' + (m.reimbursementItemId || '') + ']';
         }
         return [m.id, m.date, m.month, m.type, m.fromAccount, m.toAccount, m.category, desc, m.amount, m.createdAt];
       }),
@@ -201,7 +222,11 @@
     return (rows || []).filter(function (r) { return r[1] || r[0]; }).map(function (r, idx) {
       var rawCatDesc = String(r[2] || '');
       var limitMatch = rawCatDesc.match(/\[tope:([\d.]+)\]/);
-      var cleanCatDesc = rawCatDesc.replace(/\s*\[tope:[^\]]+\]/g, '').trim();
+      var invRuleMatch = rawCatDesc.match(/\[invRegla:([\d.]+):([^:\]]+)(?::(\d{4}-\d{2}-\d{2}))?\]/);
+      var cleanCatDesc = rawCatDesc
+        .replace(/\s*\[tope:[^\]]+\]/g, '')
+        .replace(/\s*\[invRegla:[^\]]+\]/g, '')
+        .trim();
       var item = {
         id: String(r[0] || prefix + '-' + (idx + 1)),
         name: String(r[1] || r[0]),
@@ -211,6 +236,11 @@
       };
       if (limitMatch && Number(limitMatch[1]) > 0) {
         item.monthlyLimit = Number(limitMatch[1]);
+      }
+      if (invRuleMatch && Number(invRuleMatch[1]) > 0 && invRuleMatch[2]) {
+        item.autoInvPct = Number(invRuleMatch[1]);
+        item.autoInvFund = String(invRuleMatch[2]).trim();
+        if (invRuleMatch[3]) item.autoInvStartDate = invRuleMatch[3];
       }
       return item;
     });
@@ -224,10 +254,14 @@
       var cuotaReqMatch = rawMovDesc.match(/\[cuotaReq:([\d.]+)\]/);
       var capPagadoMatch = rawMovDesc.match(/\[capPagado:([\d.]+)\]/);
       var mesesMatch = rawMovDesc.match(/\[mesesCubiertos:(\d+)\]/);
+      var respaldaMatch = rawMovDesc.match(/\[respalda:([^\]]+)\]/);
+      var reembMovMatch = rawMovDesc.match(/\[reembMov:([^:\]]+):([^:\]]+):([^\]]*)\]/);
       var cleanMovDesc = rawMovDesc
         .replace(/\s*\[cuotaReq:[^\]]+\]/g, '')
         .replace(/\s*\[capPagado:[^\]]+\]/g, '')
         .replace(/\s*\[mesesCubiertos:[^\]]+\]/g, '')
+        .replace(/\s*\[respalda:[^\]]+\]/g, '')
+        .replace(/\s*\[reembMov:[^\]]+\]/g, '')
         .trim();
       var movItem = {
         id: String(r[0]),
@@ -244,13 +278,28 @@
       if (cuotaReqMatch) movItem.creditRequiredAmount = Number(cuotaReqMatch[1]) || 0;
       if (capPagadoMatch) movItem.capitalAmount = Number(capPagadoMatch[1]) || 0;
       if (mesesMatch) movItem.coveredMonths = Math.max(1, Number(mesesMatch[1]) || 1);
+      if (respaldaMatch && respaldaMatch[1]) movItem.linkedConcept = respaldaMatch[1].trim();
+      if (reembMovMatch) {
+        movItem.isReimbursable = true;
+        movItem.reimbursementId = reembMovMatch[1];
+        movItem.reimbursementType = reembMovMatch[2] || 'gasto';
+        movItem.reimbursementItemId = reembMovMatch[3] || ('reimbitem-' + movItem.id);
+      }
       return movItem;
     });
 
+    var parsedReimbursements = [];
     var accounts = (accRaw || []).filter(function (r) { return r[1] || r[0]; }).map(function (r, idx) {
       var name = String(r[1] || r[0]);
       var rawKind = String(r[2] || '').toLowerCase().trim();
       var rawDesc = String(r[3] || '');
+      var reembListMatch = rawDesc.match(/\[reembList:([^\]]+)\]/);
+      if (reembListMatch && reembListMatch[1]) {
+        try {
+          var decoded = JSON.parse(decodeURIComponent(escape(atob(reembListMatch[1]))));
+          if (Array.isArray(decoded)) parsedReimbursements = decoded;
+        } catch (e) { /* ignore */ }
+      }
       var creditoTag = rawDesc.match(/\[credito:([^\]]+)\]/);
       var creditoParts = creditoTag ? creditoTag[1].split(':') : null;
       var kind = 'liquidez';
@@ -270,6 +319,7 @@
         .replace(/\s*\[icon:[a-z]+\]/g, '')
         .replace(/\s*\[credito:[^\]]+\]/g, '')
         .replace(/\s*\[corte:\d+\]/g, '')
+        .replace(/\s*\[reembList:[^\]]+\]/g, '')
         .trim();
       var item = {
         id: String(r[0] || 'cta-' + (idx + 1)),
@@ -459,6 +509,22 @@
       };
     });
 
+    var parsedReimbItems = movements.filter(function (m) {
+      return m.isReimbursable && m.reimbursementId;
+    }).map(function (m) {
+      return {
+        id: m.reimbursementItemId || ('reimbitem-' + m.id),
+        reimbursementId: m.reimbursementId,
+        type: m.reimbursementType || (m.type === 'Ingreso' ? 'cobro' : 'gasto'),
+        date: m.date,
+        description: m.description,
+        account: m.type === 'Ingreso' ? m.toAccount : m.fromAccount,
+        amount: m.amount,
+        linkedMovementId: m.id,
+        createdAt: m.createdAt,
+      };
+    });
+
     return {
       accounts: accounts,
       categories: categories,
@@ -470,6 +536,8 @@
       investmentMovements: investmentMovements,
       loans: loans,
       loanPayments: loanPayments,
+      reimbursements: parsedReimbursements,
+      reimbursementItems: parsedReimbItems,
     };
   }
 
