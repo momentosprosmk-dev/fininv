@@ -2,13 +2,15 @@
   "id": "/",
   "name": "FinInv",
   "short_name": "FinInv",
-  "description": "Control financiero personal multi-divisa y módulo de inversiones.",
+  "description": "Control financiero personal multi-divisa, inversiones, préstamos y reembolsos con funcionamiento sin conexión.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "orientation": "portrait-primary",
   "background_color": "#020617",
   "theme_color": "#020617",
   "lang": "es-CO",
+  "categories": ["finance", "productivity"],
   "icons": [
     {
       "src": "/recursos/media/global/pwa_fininv_256x256.png",

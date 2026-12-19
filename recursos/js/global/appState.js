@@ -386,6 +386,9 @@
     openGoogleConnect();
   }
 
+  var syncSeq = 0;
+  var queuedResync = false;
+
   async function syncDataToCloud(nextData) {
     if (!appState.scriptUrl) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -393,19 +396,32 @@
       renderHeader(computeDerived());
       return;
     }
+    if (appState.isSyncing) {
+      queuedResync = true;
+      setPendingSync(true);
+      return;
+    }
     appState.isSyncing = true;
     appState.syncError = null;
+    var seqAtStart = syncSeq;
+    var payloadToSend = appState.data || nextData;
     renderHeader(computeDerived());
     try {
-      var res = await window.GoogleSheetsService.writeToAppsScript(appState.scriptUrl, nextData, getActiveAuth());
+      var res = await window.GoogleSheetsService.writeToAppsScript(appState.scriptUrl, payloadToSend, getActiveAuth());
       if (res.spreadsheetUrl) {
         appState.sheetWebUrl = res.spreadsheetUrl;
         localStorage.setItem(SHEET_WEB_URL_STORAGE, res.spreadsheetUrl);
       }
-      setPendingSync(false);
+      if (syncSeq !== seqAtStart) {
+        queuedResync = true;
+        setPendingSync(true);
+      } else {
+        setPendingSync(false);
+      }
     } catch (err) {
       if (err && err.isAuthOrLinkError && !err.isNetworkError) {
         appState.isSyncing = false;
+        queuedResync = false;
         clearSessionAndPrompt(err.message);
         return;
       }
@@ -414,6 +430,10 @@
     } finally {
       appState.isSyncing = false;
       renderHeader(computeDerived());
+      if (queuedResync && appState.scriptUrl && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+        queuedResync = false;
+        syncDataToCloud(appState.data);
+      }
     }
   }
 
@@ -435,6 +455,10 @@
           localStorage.setItem(SHEET_WEB_URL_STORAGE, writeRes.spreadsheetUrl);
         }
       } else {
+        if (appState.pendingSync && appState.scriptUrl === url) {
+          await syncDataToCloud(appState.data);
+          if (appState.pendingSync) return false;
+        }
         var remote = authToUse
           ? await window.GoogleSheetsService.loginAppsScriptUser(url, authToUse)
           : await window.GoogleSheetsService.readFromAppsScript(url, null);
@@ -464,6 +488,7 @@
   }
 
   function updateData(updater) {
+    syncSeq += 1;
     appState.data = updater(appState.data);
     window.AppStorage.saveLocalData(appState.data);
     if (appState.scriptUrl) setPendingSync(true);
@@ -1779,8 +1804,20 @@
 
     window.addEventListener('online', function () {
       renderHeader(computeDerived());
-      if (appState.scriptUrl && appState.pendingSync) {
-        syncDataToCloud(appState.data);
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistration().then(function (reg) {
+          if (reg) reg.update().catch(function () {});
+        }).catch(function () {});
+      }
+      if (window.AppActions && window.AppActions.refreshLiveFx) {
+        window.AppActions.refreshLiveFx();
+      }
+      if (appState.scriptUrl) {
+        if (appState.pendingSync) {
+          syncDataToCloud(appState.data);
+        } else {
+          pullFromAppsScript(appState.scriptUrl, false);
+        }
       }
     });
     window.addEventListener('offline', function () {
