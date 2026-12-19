@@ -512,12 +512,13 @@
     var parsedReimbItems = movements.filter(function (m) {
       return m.isReimbursable && m.reimbursementId;
     }).map(function (m) {
+      var cleanItemDesc = String(m.description || '').replace(/^\[Reembolso:\s*[^\]]+\]\s*/i, '').trim();
       return {
         id: m.reimbursementItemId || ('reimbitem-' + m.id),
         reimbursementId: m.reimbursementId,
         type: m.reimbursementType || (m.type === 'Ingreso' ? 'cobro' : 'gasto'),
         date: m.date,
-        description: m.description,
+        description: cleanItemDesc,
         account: m.type === 'Ingreso' ? m.toAccount : m.fromAccount,
         amount: m.amount,
         linkedMovementId: m.id,

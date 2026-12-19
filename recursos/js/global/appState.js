@@ -1744,6 +1744,39 @@
       window.AppActions.refreshLiveFx();
     }
 
+    // Bloquear letras en todos los campos numéricos o de montos del proyecto
+    document.addEventListener('input', function (e) {
+      var el = e.target;
+      if (!el || el.tagName !== 'INPUT') return;
+      var im = (el.getAttribute('inputmode') || '').toLowerCase();
+      if (im !== 'numeric' && im !== 'decimal') return;
+
+      var raw = String(el.value || '');
+      var cleaned = raw;
+      if (im === 'numeric') {
+        cleaned = raw.replace(/[^0-9]/g, '');
+      } else {
+        var allowNeg = el.classList.contains('acc-bal-inp') || el.id === 'new-acc-bal';
+        var sign = (allowNeg && raw.charAt(0) === '-') ? '-' : '';
+        var body = (sign ? raw.slice(1) : raw).replace(/[^0-9.,]/g, '');
+        var sepIdx = body.search(/[.,]/);
+        if (sepIdx !== -1) {
+          body = body.slice(0, sepIdx + 1) + body.slice(sepIdx + 1).replace(/[.,]/g, '');
+        }
+        cleaned = sign + body;
+      }
+
+      if (cleaned !== raw) {
+        var pos = typeof el.selectionStart === 'number' ? el.selectionStart : cleaned.length;
+        var diff = raw.length - cleaned.length;
+        el.value = cleaned;
+        try {
+          var nextPos = Math.max(0, pos - diff);
+          el.setSelectionRange(nextPos, nextPos);
+        } catch (err) { /* ignore */ }
+      }
+    }, true);
+
     window.addEventListener('online', function () {
       renderHeader(computeDerived());
       if (appState.scriptUrl && appState.pendingSync) {

@@ -102,10 +102,11 @@
 
           var recentItemsHtml = st.items.slice(0, 4).map(function (it) {
             var isCobro = it.type === 'cobro';
+            var cleanItDesc = String(it.description || '').replace(/^\[Reembolso:\s*[^\]]+\]\s*/i, '').trim() || '—';
             return (
               '<div style="display:flex;align-items:center;justify-content:space-between;gap:0.45rem;font-size:0.74rem;padding:0.25rem 0;border-bottom:1px dashed var(--border-subtle)">' +
                 '<span style="color:var(--text-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
-                  '<span class="text-muted" style="font-size:0.68rem">' + esc(it.date) + '</span> · ' + esc(it.description) +
+                  '<span class="text-muted" style="font-size:0.68rem">' + esc(it.date) + '</span> · ' + esc(cleanItDesc) +
                 '</span>' +
                 '<span class="tabular ' + (isCobro ? 'text-emerald' : 'text-amber') + '" style="font-weight:600;white-space:nowrap">' +
                   (isCobro ? '-' : '+') + esc(mCOP(it.amount)) +
@@ -151,12 +152,13 @@
       : sortedItems.map(function (it) {
           var r = reembById[it.reimbursementId];
           var isCobro = it.type === 'cobro';
+          var cleanItDesc = String(it.description || '').replace(/^\[Reembolso:\s*[^\]]+\]\s*/i, '').trim() || '—';
           return (
             '<tr>' +
               '<td class="text-muted" style="white-space:nowrap">' + esc(it.date) + '</td>' +
               '<td style="font-weight:500;color:var(--text-strong)">' + esc(r ? r.name : '—') + '</td>' +
               '<td><span class="badge ' + (isCobro ? 'badge-emerald' : '') + '" ' + (isCobro ? '' : 'style="background:var(--amber-bg);color:var(--amber)"') + '>' + (isCobro ? 'Cobro' : 'Gasto') + '</span></td>' +
-              '<td class="text-muted">' + esc(it.description || '—') + '</td>' +
+              '<td class="text-muted">' + esc(cleanItDesc) + '</td>' +
               '<td class="text-muted" style="font-size:0.76rem">' + esc(it.account || '—') + '</td>' +
               '<td class="text-right tabular ' + (isCobro ? 'text-emerald' : 'text-amber') + '" style="font-weight:600;white-space:nowrap">' + esc(mCOP(it.amount)) + '</td>' +
               '<td class="text-right"><button type="button" class="icon-delete-btn btn-del-reemb-item" data-reemb-item-id="' + esc(it.id) + '" title="Eliminar registro"><i class="fa-regular fa-trash-can"></i></button></td>' +

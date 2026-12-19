@@ -18,9 +18,7 @@
       date: fmt.getTodayISO(),
       description: '',
       amountStr: opts.defaultAmount ? String(Math.round(Number(opts.defaultAmount))) : '',
-      account: mode === 'add-payment'
-        ? (liquidAccounts[0] || 'Tarjeta de Débito')
-        : (expenseAccounts[0] || 'Tarjeta de Débito'),
+      account: '',
     };
 
     function render() {
@@ -47,10 +45,11 @@
           '</div>';
       } else {
         var accList = mode === 'add-payment' ? liquidAccounts : expenseAccounts;
-        var accOpts = accList.map(function (name) {
-          var bal = accountBalances[name] || 0;
-          return '<option value="' + esc(name) + '" ' + (state.account === name ? 'selected' : '') + '>' + esc(name) + ' (' + esc(fmt.formatCOP(bal)) + ')</option>';
-        }).join('');
+        var accOpts = '<option value="" disabled ' + (!state.account ? 'selected' : '') + '>Selecciona una cuenta...</option>' +
+          accList.map(function (name) {
+            var bal = accountBalances[name] || 0;
+            return '<option value="' + esc(name) + '" ' + (state.account === name ? 'selected' : '') + '>' + esc(name) + ' (' + esc(fmt.formatCOP(bal)) + ')</option>';
+          }).join('');
 
         bodyHtml =
           '<div class="form-grid-2">' +
@@ -62,7 +61,7 @@
           '</div>' +
           '<div class="field-group">' +
             '<label class="field-label">' + (mode === 'add-payment' ? '¿A qué cuenta entró el dinero?' : '¿De qué cuenta salió el dinero?') + '</label>' +
-            '<select id="rm-account" class="select">' + accOpts + '</select>' +
+            '<select id="rm-account" class="select" required>' + accOpts + '</select>' +
           '</div>' +
           '<div class="field-group" style="margin-bottom:0">' +
             '<label class="field-label">' + (mode === 'add-payment' ? 'Concepto / nota del cobro' : '¿En qué se gastó?') + '</label>' +
@@ -106,7 +105,7 @@
         document.getElementById('rm-entity').addEventListener('input', function (e) { state.entity = e.target.value; });
         document.getElementById('rm-notes').addEventListener('input', function (e) { state.notes = e.target.value; });
       } else {
-        window.renderDatePicker(document.getElementById('rm-datepicker'), state.date, function (iso) {
+        window.createDatePicker(document.getElementById('rm-datepicker'), state.date, function (iso) {
           state.date = iso;
         });
         document.getElementById('rm-amount').addEventListener('input', function (e) { state.amountStr = e.target.value; });
@@ -126,7 +125,7 @@
           closeModal();
         } else {
           var amt = fmt.parseDecimalInput(state.amountStr);
-          if (amt <= 0) return;
+          if (amt <= 0 || !state.account) return;
           if (mode === 'add-expense' && !state.description.trim()) return;
           opts.onSave({
             reimbursementId: accountObj.id,
