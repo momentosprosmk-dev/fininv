@@ -100,39 +100,48 @@
               '</div>'
             : '<button type="button" class="icon-delete-btn" data-ask-del-reemb="' + esc(r.id) + '" title="Eliminar cuenta"><i class="fa-regular fa-trash-can"></i></button>';
 
-          var recentItemsHtml = st.items.slice(0, 4).map(function (it) {
-            var isCobro = it.type === 'cobro';
-            var cleanItDesc = String(it.description || '').replace(/^\[Reembolso:\s*[^\]]+\]\s*/i, '').trim() || '—';
-            return (
-              '<div style="display:flex;align-items:center;justify-content:space-between;gap:0.45rem;font-size:0.74rem;padding:0.25rem 0;border-bottom:1px dashed var(--border-subtle)">' +
-                '<span style="color:var(--text-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
-                  '<span class="text-muted" style="font-size:0.68rem">' + esc(it.date) + '</span> · ' + esc(cleanItDesc) +
-                '</span>' +
-                '<span class="tabular ' + (isCobro ? 'text-emerald' : 'text-amber') + '" style="font-weight:600;white-space:nowrap">' +
-                  (isCobro ? '-' : '+') + esc(mCOP(it.amount)) +
-                '</span>' +
-              '</div>'
-            );
-          }).join('');
+          var itemsDropdownHtml = st.items.length === 0
+            ? ''
+            : '<details style="margin-top:0.55rem;padding-top:0.45rem;border-top:1px solid var(--border)">' +
+                '<summary style="cursor:pointer;font-size:0.76rem;font-weight:600;color:var(--indigo-hover);list-style:none;display:flex;align-items:center;justify-content:space-between;user-select:none">' +
+                  '<span><i class="fa-solid fa-list-ul" style="margin-right:0.35rem"></i>Ver movimientos (' + st.items.length + ')</span>' +
+                  '<i class="fa-solid fa-chevron-down" style="font-size:0.65rem"></i>' +
+                '</summary>' +
+                '<div style="margin-top:0.45rem;max-height:12rem;overflow-y:auto">' +
+                  st.items.map(function (it) {
+                    var isCobro = it.type === 'cobro';
+                    var cleanItDesc = String(it.description || '').replace(/^\[Reembolso:\s*[^\]]+\]\s*/i, '').trim() || '—';
+                    return (
+                      '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:0.5rem;font-size:0.74rem;padding:0.3rem 0;border-bottom:1px dashed var(--border-subtle)">' +
+                        '<div style="min-width:0;flex:1">' +
+                          '<div style="color:var(--text-soft);word-break:break-word">' + esc(cleanItDesc) + '</div>' +
+                          '<div class="text-muted" style="font-size:0.68rem">' + esc(it.date) + (it.account ? ' · ' + esc(it.account) : '') + '</div>' +
+                        '</div>' +
+                        '<span class="tabular ' + (isCobro ? 'text-emerald' : 'text-amber') + '" style="font-weight:600;white-space:nowrap;flex-shrink:0">' +
+                          (isCobro ? '-' : '+') + esc(mCOP(it.amount)) +
+                        '</span>' +
+                      '</div>'
+                    );
+                  }).join('') +
+                '</div>' +
+              '</details>';
 
           return (
-            '<div class="account-card">' +
-              '<div class="account-top"><span style="font-weight:700">' + esc(r.name) + (r.entity ? ' <span class="text-muted" style="font-weight:400;font-size:0.76rem">(' + esc(r.entity) + ')</span>' : '') + '</span>' + badge + '</div>' +
+            '<div class="account-card" style="min-width:0;overflow:hidden">' +
+              '<div class="account-top" style="gap:0.45rem;flex-wrap:wrap"><span style="font-weight:700;min-width:0;word-break:break-word">' + esc(r.name) + (r.entity ? ' <span class="text-muted" style="font-weight:400;font-size:0.76rem">(' + esc(r.entity) + ')</span>' : '') + '</span>' + badge + '</div>' +
               '<p class="account-balance tabular" style="color:' + (st.pending > 0 ? 'var(--amber)' : 'var(--emerald)') + '">' + esc(mCOP(st.pending)) + '</p>' +
-              '<div class="credit-meta" style="color:var(--text-muted)">' +
+              '<div class="credit-meta" style="color:var(--text-muted);flex-wrap:wrap;gap:0.35rem">' +
                 '<span>Gastado: ' + esc(mCOP(st.totalSpent)) + ' · Cobrado: ' + esc(mCOP(st.totalPaid)) + '</span>' +
                 '<span>' + st.items.length + ' reg.</span>' +
               '</div>' +
-              (recentItemsHtml
-                ? '<div style="margin-top:0.5rem;padding-top:0.35rem;border-top:1px solid var(--border)">' + recentItemsHtml + '</div>'
-                : '') +
+              itemsDropdownHtml +
               '<div style="display:flex;align-items:center;justify-content:space-between;gap:0.45rem;margin-top:0.65rem;flex-wrap:wrap">' +
-                '<div style="display:flex;gap:0.4rem;flex:1;flex-wrap:wrap">' +
-                  '<button type="button" class="btn btn-primary btn-reemb-add-exp" data-reemb-id="' + esc(r.id) + '" style="flex:1;padding:0.38rem 0.6rem;font-size:0.76rem;white-space:nowrap">' +
+                '<div style="display:flex;gap:0.4rem;flex:1;min-width:0;flex-wrap:wrap">' +
+                  '<button type="button" class="btn btn-primary btn-reemb-add-exp" data-reemb-id="' + esc(r.id) + '" style="flex:1;min-width:7.5rem;padding:0.38rem 0.6rem;font-size:0.76rem;white-space:nowrap">' +
                     '<i class="fa-solid fa-plus"></i> Agregar gasto' +
                   '</button>' +
                   (st.pending > 0
-                    ? '<button type="button" class="btn btn-secondary btn-reemb-add-pay" data-reemb-id="' + esc(r.id) + '" style="flex:1;padding:0.38rem 0.6rem;font-size:0.76rem;white-space:nowrap">' +
+                    ? '<button type="button" class="btn btn-secondary btn-reemb-add-pay" data-reemb-id="' + esc(r.id) + '" style="flex:1;min-width:6.5rem;padding:0.38rem 0.6rem;font-size:0.76rem;white-space:nowrap">' +
                         '<i class="fa-solid fa-circle-check text-emerald"></i> Cobrar' +
                       '</button>'
                     : '') +
@@ -169,13 +178,13 @@
     if (activeTab === 'movimientos') {
       container.innerHTML =
         '<div class="view-sticky-header">' +
-          '<div class="section-header" style="margin-bottom:0">' +
+          '<div class="section-header" style="margin-bottom:0;flex-wrap:wrap;gap:0.5rem">' +
             '<h2 class="section-title-upper" style="margin:0">Historial de Reembolsos</h2>' +
             '<button type="button" id="btn-export-reemb-csv" class="btn btn-secondary" style="padding:0.38rem 0.7rem;font-size:0.76rem"><i class="fa-solid fa-file-csv"></i> CSV</button>' +
           '</div>' +
         '</div>' +
-        '<section class="card" style="padding:0;overflow:hidden">' +
-          '<div class="table-wrap" style="border:none;background:transparent">' +
+        '<section class="card" style="padding:0;overflow:hidden;max-width:100%">' +
+          '<div class="table-wrap" style="border:none;background:transparent;overflow-x:auto;width:100%">' +
             '<table class="data-table" style="min-width:620px;font-size:0.8rem">' +
               '<thead><tr><th>Fecha</th><th>Cuenta</th><th>Tipo</th><th>Detalle (en qué)</th><th>Cuenta Finanzas</th><th class="text-right">Monto</th><th class="text-right">Acción</th></tr></thead>' +
               '<tbody>' + historyRowsHtml + '</tbody>' +
@@ -185,12 +194,12 @@
     } else if (activeTab === 'lista') {
       container.innerHTML =
         '<div class="view-sticky-header">' +
-          '<div class="section-header" style="margin-bottom:0">' +
+          '<div class="section-header" style="margin-bottom:0;flex-wrap:wrap;gap:0.5rem">' +
             '<h2 class="section-title-upper" style="margin:0">Reembolsos</h2>' +
             '<button type="button" id="btn-new-reemb" class="btn btn-primary" style="padding:0.42rem 0.75rem;font-size:0.8rem"><i class="fa-solid fa-plus"></i> Nueva cuenta</button>' +
           '</div>' +
           '<div class="movimientos-toolbar" style="margin-top:0.65rem">' +
-            '<div class="filter-pills">' + filterPills + '</div>' +
+            '<div class="filter-pills" style="flex-wrap:wrap">' + filterPills + '</div>' +
           '</div>' +
         '</div>' +
         cardsHtml;

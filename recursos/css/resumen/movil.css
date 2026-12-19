@@ -1,6 +1,6 @@
 .accounts-grid {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
 }
 
@@ -11,6 +11,7 @@
 }
 
 .account-card {
+  min-width: 0;
   border-radius: 1rem;
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
